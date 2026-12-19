@@ -1,6 +1,6 @@
 # REngine architecture
 
-**Phase 1 • Protocol v1 draft**
+**Phase 2 • Protocol v1 draft**
 
 This document defines how a single authoring project becomes an editable 3D world, a local playtest and a synchronized room. The protocol can still change before its first network release.
 
@@ -8,13 +8,13 @@ This document defines how a single authoring project becomes an editable 3D worl
 
 | Boundary | Implemented and testable | Planned integration |
 | --- | --- | --- |
-| Project | Stable entity IDs, primitive creation, transforms, colors, deletion, atomic replay and a JSON snapshot viewer | Full project import, operation history, asset manifest and shared files |
+| Project | Stable IDs, primitives, imported mesh references, transforms, colors, sun, deletion, atomic replay, undo/redo and a snapshot viewer | Persistent asset manifest, shared files and room history |
 | World | Disposable Bevy ECS playtests at 60 Hz, keyboard movement, animated campfire, typed generational asset pools | Physics, sound and declarative rules |
-| Desktop | Native event loop, GPU rendering, hierarchical selection, inspector, camera, drag previews and draft editor | AI and collaboration overlays |
-| AI | Machine-readable tool contract, offline fixtures and sanitized error categories | Local credential store, provider clients, semantic validation and undo |
+| Desktop | Native event loop, textured meshes, hierarchy, inspector, camera, drag and proposal previews | Collaborative selection and presence overlays |
+| AI | Local credential store, six provider adapters, validated proposals, Meshy OAuth and Blender jobs | Shared work regions and room conflict checks |
 | Rooms | Outgoing edit queue, replaceable presence slot and packet types | Transport worker, server authority, join, lease and recovery protocols |
 
-The following sections describe the target design. The [desktop runtime](../crates/rengine_runtime/src/application.rs) opens a local project. Neither binary starts a network service in this phase.
+The following sections describe the current editor and the target room design. The [desktop runtime](../crates/rengine_runtime/src/application.rs) opens a local project. External requests require user action. Only Meshy sign-in opens a temporary loopback listener. The server binary has no room listener yet.
 
 ## 1. Dependency direction
 
@@ -37,6 +37,8 @@ flowchart TD
     rengine_render --> rengine_core
     rengine_audio --> rengine_assets
     rengine_ui --> rengine_core
+    rengine_ui --> rengine_ai
+    rengine_ui --> rengine_assets
     rengine_physics --> rengine_core
     rengine_ai --> rengine_core
     rengine_collab --> rengine_core
@@ -45,7 +47,7 @@ flowchart TD
 | Crate | Responsibility | Primary external boundary |
 | --- | --- | --- |
 | `rengine_core` | Own portable data, identity, validation and ordered replay. | Serde, UUID, thiserror |
-| `rengine_assets` | Allocate typed handles and detect stale or foreign keys. | slotmap |
+| `rengine_assets` | Allocate typed handles, validate static GLB meshes and run the trusted Blender bridge. | slotmap, image, Blender |
 | `rengine_ecs` | Own the local world, scheduler and fixed clock. | standalone bevy_ecs |
 | `rengine_render` | Batch mesh instances, manage GPU buffers, depth, shadows and off-screen color. | wgpu |
 | `rengine_ui` | Present the viewport, panels, overlays and intents for the controller. | egui, egui-wgpu, egui-winit |
@@ -68,7 +70,7 @@ A room owns one committed `ProjectSnapshot`. A solo project uses the same reduce
 - `EntityUid` is a canonical lowercase, hyphenated RFC-variant UUID v4. The authoring client allocates it once, before submission. It survives save, reload, reconnect and undo. A room tracks retired IDs so an unrelated spawn cannot revive a deleted object. Only a validated history restore may do so.
 - Runtime maps resolve `EntityUid` to a local Bevy `Entity` and optional Rapier handle. Runtime keys have no wire representation. Cross-references in files use stable IDs.
 - A transform holds absolute world translation in meters, XYZW unit rotation and positive local scale. Axes are right-handed, +Y up and -Z forward. Values are finite `f32`. Positions are bounded to ±100,000 m, scale to [0.001, 1000], quaternion components to [-1, 1] and squared norm error to 0.00001. Validate before conversion and reject invalid values after conversion. Scene colors use sRGB, while the lighting pass and AI tool inputs use linear RGB.
-- The current snapshot serializes `revision` and an ordered `entities` map keyed by `EntityUid`. The full snapshot envelope adds protocol and schema versions, project ID, lighting, materials, physics descriptors, trigger rules, a virtual file tree, an asset manifest and retired IDs. Each immutable asset has a stable ID, content digest, media type and byte length. Raw blobs transfer in bounded chunks separately from edits. Verify length and digest before activation.
+- The current snapshot serializes `revision`, `lighting` and an ordered `entities` map keyed by `EntityUid`. Imported meshes reference local assets by stable ID. The full snapshot envelope will add protocol and schema versions, project ID, materials, physics descriptors, trigger rules, a virtual file tree, an asset manifest and retired IDs. Each shared asset will carry a content digest, media type and byte length. Transfer raw blobs in bounded chunks separately from edits. Verify length and digest before activation.
 - Persist and transmit only allowlisted project data. Exclude provider configuration, keys, prompts, account details, local paths, tokens, peer presence, selections, leases, undo UI state and simulation objects.
 
 ### Scene operations
@@ -79,9 +81,9 @@ The [batch fixture](examples/op-batch.json) creates a gate placeholder and then 
 | --- | --- | --- |
 | `spawn_entity` | New `entity` and `data` containing name, shape and transform. Reject duplicate IDs. | Local replay |
 | `update_transform` | Live `entity` and a complete replacement `transform`. | Local replay |
-| `delete_entity` | Live `entity`. Validate remaining references and retire the ID in the full model. | Local replay of primitives |
+| `delete_entity` | Live `entity`. Validate remaining references and retire the ID in the full model. | Local replay |
 | `set_material` | Replace the target's `color` with three finite sRGB components in [0, 1]. | Local replay |
-| `set_lighting` | Replace the project sun's angles, illuminance and color. | Planned |
+| `set_lighting` | Replace the project sun's angles, illuminance and linear color. | Local replay |
 | `attach_physics` | Set an allowed rigid body and collider descriptor for a live entity. | Planned |
 | `add_trigger_rule` | Attach a typed rule with a client-assigned stable rule ID. | Planned |
 | `edit_project_file` | Replace a virtual text entry with checked content and a base file revision. | Planned |
@@ -150,7 +152,7 @@ Selection and drag request a short server lease, initially three seconds with on
 
 ### Credential boundary
 
-Each editor owns a separate provider configuration. Support OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama and explicitly configured OpenAI-compatible endpoints. The connection dialog will offer provider, model, endpoint where applicable and a masked secret input. Test connectivity with a bounded authenticated request to the selected provider. Report success only after checking the response. Local endpoints may require no key.
+Each editor selects its own [provider](../crates/rengine_ai/src/provider.rs). The connection dialog offers OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama and configurable OpenAI-compatible endpoints. It verifies credentials and model availability using read-only requests before storing a connection. A model may still lack tool support. Loopback endpoints may omit a key.
 
 Persist keys and account configuration only in the OS credential store through `keyring`, scoped by the local account and provider. If the store is locked or unavailable, return a sanitized error and keep the integration disabled. Do not fall back to files, environment exports, logs or room storage. A per-user worker owns secrets only while needed. Never derive debug output or serialization for credential-bearing types. Strip secrets, URLs, headers and response bodies from diagnostics, including nested error chains.
 
@@ -190,7 +192,18 @@ The normative [JSON Schema, draft 2020-12](scene-tools.schema.json) defines the 
 3. Allow note edits only under the schema's `notes/*.txt` grammar, up to 4,096 Unicode code points per note. Notes are inert virtual data. No tool may invoke a shell, generate executable project files, compile Rust, load plugins or access host paths. Rules use an allowlist of events, predicates and actions.
 4. Bind the proposal to the revision captured at request time. Validate roles, leases, file preconditions and the entire staged result again at commit. Submit one `OpBatch` through the manual edit path and create one undo entry. Cancellation, provider failure, validation failure or conflict clears the work region and leaves the committed scene intact.
 
-[Offline schema tests](../crates/rengine_ai/tests/schema.rs) check wire shape and example coverage. Semantic validation and provider calls are Phase 2 work.
+[Offline schema tests](../crates/rengine_ai/tests/schema.rs) cover the complete target schema. Phase 2 exposes five scene tools to providers, covering creation, transforms, colors, lighting and deletion. The runtime rejects operations for physics, triggers and text files until those features exist. The [wire adapter](../crates/rengine_ai/src/provider/wire.rs) limits context to a prompt, selection, sun and up to 128 objects with the selection first. Responses are bounded to 256 KiB. The validator rejects duplicate keys, incomplete calls, unknown fields and unsatisfied references before replaying on a private copy.
+
+### Asset jobs and account consent
+
+The [asset request schema](asset-tools.schema.json) admits one operation at a time. A model can propose `meshy_generate` with a description or `blender_model` with a preset, height and triangle ratio. Mixing an asset request with scene edits fails validation. The editor presents the input before starting a model-proposed job. The author may also use either tool directly.
+
+- **Meshy.** [Meshy Remote MCP](https://docs.meshy.ai/en/api/remote-mcp) supports browser sign-in. The [native client](../crates/rengine_ai/src/meshy/oauth.rs) verifies the resource and issuer metadata, registers a public client and uses authorization code flow with S256 PKCE. The loopback callback checks host, state and issuer, then closes. A successful read-only balance check precedes credential storage. Only the Meshy MCP endpoint receives its access token as a bearer credential. The editor refreshes authorization from the OS store and attempts server revocation on disconnect.
+- **Cost control.** The editor asks separately for generation, refinement and download approval. Retrying a generation in the same session reuses its UUID. A polling failure can be resumed without resubmission. Stopping the worker drops local interest. It cannot reverse a remote charge, download allowance or accepted task. The library presents up to 24 compatible completed items from the returned page. Signed HTTPS downloads are restricted to `assets.meshy.ai` and carry no account header.
+- **Blender.** The [worker](../crates/rengine_assets/src/blender.rs) runs the installed executable in a fresh temporary directory with a fixed embedded script. REngine chooses file paths and passes only validated parameters. The bridge uses factory settings, offline mode, disabled auto-execution and a time limit. These flags are defense in depth. They do not provide OS process isolation. A selected mesh is decoded and re-exported as geometry before Blender reads it. No project-supplied script or open Blender document participates.
+- **Import.** Decode self-contained static GLB triangles with embedded PNG or JPEG base-color textures. Reject external references and unsupported inputs. Each file is limited to 64 MiB. The session retains up to 32 models, 256 MiB of source blobs and 512 MiB of decoded mesh and image data. Preserve assets referenced by history so redo never repeats an external job. Project previews use local bounds for imported mesh picking.
+
+The [coordinator](../crates/rengine_runtime/src/studio.rs) owns one foreground request and a separate Tokio runtime. It polls a one-shot receiver without waiting on the UI thread. A provider result targeting an outdated project fails. If a completed asset arrives late, the author can stage its local copy against the new revision. A staged project drives the inspector and viewport in read-only mode. Apply checks the captured revision again and creates one history entry. Discard restores the camera and drops unreferenced buffers. Local history retains up to 128 entries and records prior values only for affected fields. Undo and redo use fresh batch IDs and increasing revisions.
 
 ## 5. Native runtime and center viewport
 
@@ -217,11 +230,11 @@ Process lifecycle events unconditionally. Route pointer, keyboard and text input
 5. Upload egui texture deltas, tessellate with the current scale, update buffers and encode the UI pass after the scene pass. Submit in order, present exactly once and free retired textures.
 6. Handle `SurfaceError::Lost | SurfaceError::Outdated` by skipping that frame, reconfiguring at the latest valid size and scheduling a redraw. Recreate an invalid surface if recovery fails. Skip timeouts, report repeated backend errors and shut down gracefully on unrecoverable memory exhaustion. Never unwrap surface acquisition.
 
-### Phase 1 implementation
+### Desktop implementation
 
 The [starter project](../crates/rengine_runtime/src/starter.rs) uses the same reducer as manual edits. Slash-separated names form display groups. Grouping has no effect on the absolute transforms. In Edit mode the runtime extracts committed objects directly into an instance list and overlays the current drag preview. In Play it extracts from a disposable ECS world. The arrow keys move the selected copy and a fixed system animates the campfire. Physics, audio, rules and persistence are reserved for Phase 4.
 
-The [camera controller](../crates/rengine_runtime/src/interaction.rs) casts a ray from panel-local coordinates, transforms it into each primitive's local space and compares intersections in world distance. Axis handles take precedence over surface hits. A successful drag emits a single transform on release. The [renderer](../crates/rengine_render/src/lib.rs) groups instances by primitive mesh, renders a directional shadow map, then resolves the multisampled scene and outlines visible selected pixels. The editor stores display colors as normalized sRGB. The shader performs lighting in linear space. A future AI adapter must convert linear tool colors to sRGB before constructing a material operation.
+The [camera controller](../crates/rengine_runtime/src/interaction.rs) casts a ray from panel-local coordinates, transforms it into each primitive's local space and compares intersections in world distance. Axis handles take precedence over surface hits. A successful drag emits a single transform on release. The [renderer](../crates/rengine_render/src/lib.rs) groups instances by primitive mesh, renders a directional shadow map, then resolves the multisampled scene and outlines visible selected pixels. The editor stores display colors as normalized sRGB. The shader performs lighting in linear space. The AI adapter converts linear tool colors to sRGB before constructing a material operation.
 
 ## 6. Edit, Play and persistent data
 
