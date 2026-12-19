@@ -1,11 +1,13 @@
-//! Print the editor build contract without opening a GPU device.
+//! Native desktop editor for REngine.
 
-use rengine_runtime::{FIXED_HZ, PROTOCOL_VERSION, VIEWPORT_FORMAT};
+use std::process::ExitCode;
 
-fn main() {
-    println!(
-        "REngine editor {} | protocol {PROTOCOL_VERSION} | {FIXED_HZ} Hz | {VIEWPORT_FORMAT:?}",
-        env!("CARGO_PKG_VERSION")
-    );
-    println!("Phase 0 build information only. The native window is planned for Phase 1.");
+fn main() -> ExitCode {
+    match rengine_runtime::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("REngine: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

@@ -3058,6 +3058,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3371,8 +3377,12 @@ dependencies = [
 name = "rengine_render"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
+ "glam 0.33.12",
+ "pollster",
  "rengine_assets",
  "rengine_core",
+ "thiserror 2.0.21",
  "wgpu",
 ]
 
@@ -3380,6 +3390,10 @@ dependencies = [
 name = "rengine_runtime"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "egui",
+ "glam 0.33.12",
+ "pollster",
  "rengine_ai",
  "rengine_assets",
  "rengine_audio",
@@ -3389,6 +3403,8 @@ dependencies = [
  "rengine_physics",
  "rengine_render",
  "rengine_ui",
+ "thiserror 2.0.21",
+ "uuid",
  "winit",
 ]
 
@@ -3406,7 +3422,9 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "glam 0.33.12",
  "rengine_core",
+ "serde_json",
 ]
 
 [[package]]

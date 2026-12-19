@@ -11,6 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bytemuck.workspace = true
+glam.workspace = true
 rengine_assets.workspace = true
 rengine_core.workspace = true
+thiserror.workspace = true
 wgpu.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

@@ -7,5 +7,5 @@ fn main() {
         "REngine server {} | protocol {PROTOCOL_VERSION}",
         env!("CARGO_PKG_VERSION")
     );
-    println!("Phase 0 build information only. Room hosting is planned for Phase 3.");
+    println!("Build information only. Room hosting is planned for Phase 3.");
 }

@@ -13,6 +13,12 @@ workspace = true
 [dependencies]
 rengine_core.workspace = true
 rengine_assets.workspace = true
+bevy_ecs.workspace = true
+egui.workspace = true
+glam.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
 rengine_ecs.workspace = true
 rengine_render.workspace = true
 rengine_ui.workspace = true

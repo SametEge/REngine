@@ -22,13 +22,16 @@ rengine_collab = { path = "crates/rengine_collab" }
 rengine_runtime = { path = "crates/rengine_runtime" }
 
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded"] }
+bytemuck = { version = "1.25", features = ["derive"] }
 crossbeam-queue = "0.3"
 egui = "0.33.3"
 egui-wgpu = { version = "0.33.3", default-features = false }
 egui-winit = { version = "0.33.3", default-features = false, features = ["x11", "wayland"] }
+glam = "0.33.12"
 jsonschema = { version = "0.66", default-features = false }
 keyring = "4.2"
 kira = { version = "0.12.6", default-features = false, features = ["cpal", "wav", "pcm"] }
+pollster = "1.0"
 rapier3d = "0.36.1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
 serde = { version = "1", features = ["derive"] }

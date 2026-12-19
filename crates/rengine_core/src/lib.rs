@@ -14,6 +14,13 @@ pub const PROTOCOL_VERSION: u16 = 1;
 #[serde(try_from = "String")]
 pub struct EntityUid(Uuid);
 
+impl EntityUid {
+    /// Allocate a new identity once when authoring a spawn operation.
+    pub fn generate() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
 impl TryFrom<String> for EntityUid {
     type Error = SceneError;
 
@@ -70,6 +77,8 @@ pub enum Shape {
     Sphere,
     /// Upright cylinder.
     Cylinder,
+    /// Upright cone with a circular base.
+    Cone,
     /// Horizontal plane.
     Plane,
 }
@@ -84,6 +93,13 @@ pub struct SceneEntity {
     pub shape: Shape,
     /// World transform.
     pub transform: Transform,
+    /// Display-referred sRGB color, with channels in the range zero to one.
+    #[serde(default = "default_color")]
+    pub color: [f32; 3],
+}
+
+fn default_color() -> [f32; 3] {
+    [0.64, 0.74, 0.84]
 }
 
 /// Initial replayable operation set. Each operation carries absolute values.
@@ -103,6 +119,13 @@ pub enum SceneOp {
         entity: EntityUid,
         /// Complete replacement.
         transform: Transform,
+    },
+    /// Set the display color of a primitive.
+    SetMaterial {
+        /// Target identity.
+        entity: EntityUid,
+        /// Display-referred sRGB components.
+        color: [f32; 3],
     },
     /// Remove an existing primitive.
     DeleteEntity {
@@ -168,6 +191,7 @@ impl ProjectSnapshot {
                         return Err(SceneError::InvalidName);
                     }
                     data.transform.validate()?;
+                    validate_color(data.color)?;
                     staged.insert(*entity, Some(data.clone()));
                 }
                 SceneOp::UpdateTransform { entity, transform } => {
@@ -176,6 +200,13 @@ impl ProjectSnapshot {
                         .entry(*entity)
                         .or_insert_with(|| self.entities.get(entity).cloned());
                     current.as_mut().ok_or(SceneError::MissingEntity)?.transform = *transform;
+                }
+                SceneOp::SetMaterial { entity, color } => {
+                    validate_color(*color)?;
+                    let current = staged
+                        .entry(*entity)
+                        .or_insert_with(|| self.entities.get(entity).cloned());
+                    current.as_mut().ok_or(SceneError::MissingEntity)?.color = *color;
                 }
                 SceneOp::DeleteEntity { entity } => {
                     let current = staged
@@ -195,6 +226,14 @@ impl ProjectSnapshot {
         }
         self.revision = next;
         Ok(())
+    }
+}
+
+fn validate_color(color: [f32; 3]) -> Result<(), SceneError> {
+    if color.iter().all(|channel| (0.0..=1.0).contains(channel)) {
+        Ok(())
+    } else {
+        Err(SceneError::InvalidColor)
     }
 }
 
@@ -225,4 +264,7 @@ pub enum SceneError {
     /// A component is outside the allowed domain or the rotation is not normalized.
     #[error("invalid transform")]
     InvalidTransform,
+    /// Each channel must be finite and in the normalized range.
+    #[error("invalid sRGB color")]
+    InvalidColor,
 }

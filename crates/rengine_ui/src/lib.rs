@@ -1,7 +1,18 @@
 //! Editor presentation state. GPU texture IDs and selections are local to this view.
 
+mod controls;
+mod inspector;
+mod panels;
+mod project;
+#[cfg(test)]
+mod tests;
+
+pub use egui;
+pub use egui_wgpu;
+pub use egui_winit;
+pub use panels::{Action, PanelModel, PanelOutput, Panels};
+
 use egui_wgpu::wgpu;
-use rengine_core::EntityUid;
 
 /// Native UI resources bound to one window and GPU device.
 pub struct EditorUi {
@@ -9,8 +20,6 @@ pub struct EditorUi {
     pub input: egui_winit::State,
     /// Renderer that owns the texture registration.
     pub renderer: egui_wgpu::Renderer,
-    /// Current local selection.
-    pub selected: Option<EntityUid>,
 }
 
 impl EditorUi {
