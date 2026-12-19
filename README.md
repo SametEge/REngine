@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/SametEge/REngine/actions/workflows/ci.yml/badge.svg)](https://github.com/SametEge/REngine/actions/workflows/ci.yml)
 
-REngine is an open-source Rust engine for building games together in one shared 3D project. The design puts a live viewport at the center of a native editor. Artists and designers will be able to make direct edits or propose changes with a personal AI account. Both paths use the same reviewable scene operations.
+REngine is an open-source Rust engine for building games together in one shared 3D project. Its native editor puts a live 3D viewport at the center of the workspace. Manual edits and future AI proposals share the same scene operation model.
 
-**Phase 0 · Foundations.** You can replay scene edits, run a fixed-step ECS simulation, test asset lifetimes and validate scene tool examples offline. The editor and server binaries report build information and exit. No window, network listener, credential access or AI calls run at this stage.
+**Phase 1 · Local 3D editor.** Open Pine Ridge, a campsite built from 83 editable primitives. Move, rotate, resize and recolor objects, then switch to Play to test the scene in an isolated simulation. The editor keeps projects and drafts in memory. Closing the window discards changes.
+
+![Pine Ridge in REngine with the supply crate selected, a live 3D viewport, the scene tree and the transform inspector](docs/pine-ridge.jpg)
 
 ## Getting started
 
@@ -25,11 +27,30 @@ cargo check --workspace --locked
 cargo test --workspace --locked
 ```
 
-The tests require no GPU device, audio device, remote service or API key. To inspect the two binary targets, run the following commands.
+Launch the editor on a desktop with a compatible graphics adapter.
 
 ```sh
 cargo run --locked -p rengine_editor
-cargo run --locked -p rengine_server
+```
+
+## Try the editor
+
+| Task | Controls |
+| --- | --- |
+| Navigate | Right-drag to orbit, middle-drag to pan, wheel to zoom. Hover the scene and use WASD to fly, Q/E for height and Shift for speed. |
+| Select and frame | Click a primitive or hierarchy item. Double-click to frame it, or press F over the viewport. The curved arrow resets the camera. |
+| Move | Drag the object across the XZ plane or drag a colored axis handle. Escape cancels the drag. |
+| Edit | In Inspector, drag a numeric field or click to type a position, rotation in degrees or scale. Use the color picker or palette to change the material. |
+| Add or remove | Open **+** in Scene or **Primitives** in Project Files. Use **Delete object** or press Delete over the viewport. |
+| Inspect | Open **scene.json** for a read-only view of the committed project. The grid button toggles the ground reference. |
+| Play | Select an object and press **Play**. Arrow keys move its test copy. **Stop** or Escape restores the authored scene and camera. |
+
+**Room** reports the local session and **AI Account** describes provider availability. The assistant saves private drafts for the current session. Provider requests, account storage and multiplayer remain future phases. The server binary reports its protocol version without opening a listener.
+
+Default workspace tests run without a display, GPU, audio device or credentials. To verify rendering on real hardware, run the opt-in GPU readback test.
+
+```sh
+cargo test --locked -p rengine_render native_gpu_viewport -- --ignored --nocapture
 ```
 
 ## Explore the foundations

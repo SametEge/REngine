@@ -1,6 +1,6 @@
 # REngine architecture
 
-**Phase 0 • Protocol v1 draft**
+**Phase 1 • Protocol v1 draft**
 
 This document defines how a single authoring project becomes an editable 3D world, a local playtest and a synchronized room. The protocol can still change before its first network release.
 
@@ -8,13 +8,13 @@ This document defines how a single authoring project becomes an editable 3D worl
 
 | Boundary | Implemented and testable | Planned integration |
 | --- | --- | --- |
-| Project | Stable entity IDs, primitive spawn, transform replacement, deletion, atomic local replay and snapshot serialization | Full project import, operation history, asset manifest and shared files |
-| World | Parallel-capable Bevy ECS schedule at 60 Hz, failure reporting, typed generational asset pools | Scene projection, camera systems, physics, sound and rules |
-| Desktop | Window and session ownership types, GPU mesh types, off-screen format and egui registration method | Event loop, device creation, renderer and editor panels |
+| Project | Stable entity IDs, primitive creation, transforms, colors, deletion, atomic replay and a JSON snapshot viewer | Full project import, operation history, asset manifest and shared files |
+| World | Disposable Bevy ECS playtests at 60 Hz, keyboard movement, animated campfire, typed generational asset pools | Physics, sound and declarative rules |
+| Desktop | Native event loop, GPU rendering, hierarchical selection, inspector, camera, drag previews and draft editor | AI and collaboration overlays |
 | AI | Machine-readable tool contract, offline fixtures and sanitized error categories | Local credential store, provider clients, semantic validation and undo |
 | Rooms | Outgoing edit queue, replaceable presence slot and packet types | Transport worker, server authority, join, lease and recovery protocols |
 
-The following sections describe the target design. Code and fixtures linked here are the executable subset. Neither binary starts a service during Phase 0.
+The following sections describe the target design. The [desktop runtime](../crates/rengine_runtime/src/application.rs) opens a local project. Neither binary starts a network service in this phase.
 
 ## 1. Dependency direction
 
@@ -47,7 +47,7 @@ flowchart TD
 | `rengine_core` | Own portable data, identity, validation and ordered replay. | Serde, UUID, thiserror |
 | `rengine_assets` | Allocate typed handles and detect stale or foreign keys. | slotmap |
 | `rengine_ecs` | Own the local world, scheduler and fixed clock. | standalone bevy_ecs |
-| `rengine_render` | Extract mesh instances, manage GPU buffers, depth, picking and off-screen color. | wgpu |
+| `rengine_render` | Batch mesh instances, manage GPU buffers, depth, shadows and off-screen color. | wgpu |
 | `rengine_ui` | Present the viewport, panels, overlays and intents for the controller. | egui, egui-wgpu, egui-winit |
 | `rengine_audio` | Own decoded clips, playback handles and the audio device. | kira |
 | `rengine_physics` | Bind authored entities to disposable bodies and colliders. | rapier3d |
@@ -67,8 +67,8 @@ A room owns one committed `ProjectSnapshot`. A solo project uses the same reduce
 
 - `EntityUid` is a canonical lowercase, hyphenated RFC-variant UUID v4. The authoring client allocates it once, before submission. It survives save, reload, reconnect and undo. A room tracks retired IDs so an unrelated spawn cannot revive a deleted object. Only a validated history restore may do so.
 - Runtime maps resolve `EntityUid` to a local Bevy `Entity` and optional Rapier handle. Runtime keys have no wire representation. Cross-references in files use stable IDs.
-- A transform holds absolute world translation in meters, XYZW unit rotation and positive local scale. Axes are right-handed, +Y up and -Z forward. Values are finite `f32`. Positions are bounded to ±100,000 m, scale to [0.001, 1000], quaternion components to [-1, 1] and squared norm error to 0.00001. Validate before conversion and reject invalid values after conversion. Colors use linear RGB.
-- Phase 0 serializes `revision` and an ordered `entities` map keyed by `EntityUid`. The full snapshot envelope adds protocol and schema versions, project ID, lighting, materials, physics descriptors, trigger rules, a virtual file tree, an asset manifest and retired IDs. Each immutable asset has a stable ID, content digest, media type and byte length. Raw blobs transfer in bounded chunks separately from edits. Verify length and digest before activation.
+- A transform holds absolute world translation in meters, XYZW unit rotation and positive local scale. Axes are right-handed, +Y up and -Z forward. Values are finite `f32`. Positions are bounded to ±100,000 m, scale to [0.001, 1000], quaternion components to [-1, 1] and squared norm error to 0.00001. Validate before conversion and reject invalid values after conversion. Scene colors use sRGB, while the lighting pass and AI tool inputs use linear RGB.
+- The current snapshot serializes `revision` and an ordered `entities` map keyed by `EntityUid`. The full snapshot envelope adds protocol and schema versions, project ID, lighting, materials, physics descriptors, trigger rules, a virtual file tree, an asset manifest and retired IDs. Each immutable asset has a stable ID, content digest, media type and byte length. Raw blobs transfer in bounded chunks separately from edits. Verify length and digest before activation.
 - Persist and transmit only allowlisted project data. Exclude provider configuration, keys, prompts, account details, local paths, tokens, peer presence, selections, leases, undo UI state and simulation objects.
 
 ### Scene operations
@@ -80,7 +80,7 @@ The [batch fixture](examples/op-batch.json) creates a gate placeholder and then 
 | `spawn_entity` | New `entity` and `data` containing name, shape and transform. Reject duplicate IDs. | Local replay |
 | `update_transform` | Live `entity` and a complete replacement `transform`. | Local replay |
 | `delete_entity` | Live `entity`. Validate remaining references and retire the ID in the full model. | Local replay of primitives |
-| `set_material` | Replace the target's base color or bind a validated project material. | Planned |
+| `set_material` | Replace the target's `color` with three finite sRGB components in [0, 1]. | Local replay |
 | `set_lighting` | Replace the project sun's angles, illuminance and color. | Planned |
 | `attach_physics` | Set an allowed rigid body and collider descriptor for a live entity. | Planned |
 | `add_trigger_rule` | Attach a typed rule with a client-assigned stable rule ID. | Planned |
@@ -196,11 +196,11 @@ The normative [JSON Schema, draft 2020-12](scene-tools.schema.json) defines the 
 
 ### Window lifetime
 
-The runtime owns the [winit ApplicationHandler](https://docs.rs/winit/0.30.13/winit/application/trait.ApplicationHandler.html) implementation planned for Phase 1. Window lifetime and project mode are independent. A suspended application can retain an open project.
+The runtime implements [winit ApplicationHandler](https://docs.rs/winit/0.30.13/winit/application/trait.ApplicationHandler.html). Window lifetime and project mode are independent. A suspended application retains the open project.
 
 | State and event | Transition |
 | --- | --- |
-| `Suspended` + `resumed` | Create a window here only. Wrap it in `Arc<Window>`. Pass an owned clone to `Instance::create_surface` to obtain `Surface<'static>`. Start device setup, track a generation and enter `Active` when ready. Ignore duplicate resumes. |
+| `Suspended` + `resumed` | Create a window here only. Wrap it in `Arc<Window>`. Pass an owned clone to `Instance::create_surface` to obtain `Surface<'static>`. Enter `Active`, start device setup on a worker and accept only a completion matching the current window ID. Ignore duplicate resumes. |
 | `Active` + `Resized` or scale change | Cache physical dimensions. Skip surface configuration and acquisition at zero size. On a nonzero size, reconfigure and recompute viewport pixels, aspect and pointer mapping. |
 | `Active` + `RedrawRequested` | Process the frame even when egui consumed input. Skip presentation if minimized. |
 | Any state + `suspended` | Cancel outstanding setup, invalidate its generation and drop surface-bound resources. Retain the project. Reset the frame clock on resume. |
@@ -216,6 +216,12 @@ Process lifecycle events unconditionally. Route pointer, keyboard and text input
 4. Register the view with [egui-wgpu](https://docs.rs/egui-wgpu/0.33.3/egui_wgpu/struct.Renderer.html#method.register_native_texture) on the same device. Reuse the texture ID across frames. Recreate the attachments only when dimensions or the device change. Retire old registrations after their last queued use. The central panel displays the texture without CPU readback.
 5. Upload egui texture deltas, tessellate with the current scale, update buffers and encode the UI pass after the scene pass. Submit in order, present exactly once and free retired textures.
 6. Handle `SurfaceError::Lost | SurfaceError::Outdated` by skipping that frame, reconfiguring at the latest valid size and scheduling a redraw. Recreate an invalid surface if recovery fails. Skip timeouts, report repeated backend errors and shut down gracefully on unrecoverable memory exhaustion. Never unwrap surface acquisition.
+
+### Phase 1 implementation
+
+The [starter project](../crates/rengine_runtime/src/starter.rs) uses the same reducer as manual edits. Slash-separated names form display groups. Grouping has no effect on the absolute transforms. In Edit mode the runtime extracts committed objects directly into an instance list and overlays the current drag preview. In Play it extracts from a disposable ECS world. The arrow keys move the selected copy and a fixed system animates the campfire. Physics, audio, rules and persistence are reserved for Phase 4.
+
+The [camera controller](../crates/rengine_runtime/src/interaction.rs) casts a ray from panel-local coordinates, transforms it into each primitive's local space and compares intersections in world distance. Axis handles take precedence over surface hits. A successful drag emits a single transform on release. The [renderer](../crates/rengine_render/src/lib.rs) groups instances by primitive mesh, renders a directional shadow map, then resolves the multisampled scene and outlines visible selected pixels. The editor stores display colors as normalized sRGB. The shader performs lighting in linear space. A future AI adapter must convert linear tool colors to sRGB before constructing a material operation.
 
 ## 6. Edit, Play and persistent data
 
