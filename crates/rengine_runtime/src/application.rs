@@ -212,6 +212,7 @@ pub fn run() -> Result<(), EditorError> {
         error: None,
         next_frame: Instant::now(),
     };
+    desktop.session.studio.start()?;
     events.run_app(&mut desktop)?;
     desktop.error.map_or(Ok(()), Err)
 }

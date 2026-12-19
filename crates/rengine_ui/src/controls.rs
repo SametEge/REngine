@@ -58,6 +58,7 @@ pub(crate) fn configure(ctx: &egui::Context) {
 pub(crate) fn type_name(shape: Shape) -> &'static str {
     match shape {
         Shape::Cube => "Cube",
+        Shape::Mesh(_) => "Imported mesh",
         Shape::Sphere => "Sphere",
         Shape::Cylinder => "Cylinder",
         Shape::Plane => "Plane",
@@ -138,7 +139,7 @@ pub(crate) fn icon(p: &Painter, center: Pos2, size: f32, symbol: Icon, color: Co
         );
     };
     match symbol {
-        Icon::Primitive(Shape::Cube) => {
+        Icon::Primitive(Shape::Cube | Shape::Mesh(_)) => {
             path(&[
                 (10., 1.),
                 (18., 5.5),

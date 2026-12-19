@@ -17,6 +17,12 @@ reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
-[dev-dependencies]
+base64 = "0.23"
+getrandom = "0.4"
+zeroize = "1"
+sha2 = "0.11"
+webbrowser = "1"
+serde.workspace = true
+uuid.workspace = true
 jsonschema.workspace = true
 serde_json.workspace = true

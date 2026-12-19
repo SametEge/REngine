@@ -12,7 +12,11 @@ use crate::{controls::*, inspector, project};
 
 /// Immutable view of the active project for one UI pass.
 pub struct PanelModel<'a> {
-    /// Committed scene.
+    /// Local accounts and pending work.
+    pub assistant: &'a crate::AssistantView,
+    /// Availability of Undo and Redo, respectively.
+    pub history: [bool; 2],
+    /// Committed scene or temporary preview.
     pub project: &'a ProjectSnapshot,
     /// Object highlighted by the controller.
     pub selected: Option<EntityUid>,
@@ -26,9 +30,19 @@ pub struct PanelModel<'a> {
     pub status: Option<&'a str>,
 }
 
+impl PanelModel<'_> {
+    pub(crate) fn read_only(&self) -> bool {
+        self.playing || self.assistant.review.as_ref().is_some_and(|r| r.preview)
+    }
+}
+
 /// Commands to process between the UI pass and scene extraction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
+    /// Undo one local edit.
+    Undo,
+    /// Reapply one edit.
+    Redo,
     /// Replace the local selection.
     Select(Option<EntityUid>),
     /// Add an object to the current project.
@@ -63,6 +77,7 @@ pub(crate) enum Dialog {
     Account,
     Snapshot,
     Drafts,
+    Review,
 }
 
 /// Local, transient state. No drafts, preferences or secrets enter scene data.
@@ -73,8 +88,9 @@ pub struct Panels {
     pub(crate) expanded: BTreeSet<String>,
     pub(crate) previous: Option<EntityUid>,
     pub(crate) preview: String,
-    draft: String,
-    drafts: Vec<String>,
+    pub(super) ai: crate::assistant::Assistant,
+    pub(super) draft: String,
+    pub(super) drafts: Vec<String>,
 }
 
 fn child(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
@@ -105,7 +121,7 @@ impl Panels {
                         .clamp(229., 302.)
                         .min(all.width() * 0.29);
                 let bottom =
-                    (all.bottom() - (all.height() * 0.158).clamp(106., 142.)).max(top + 1.);
+                    (all.bottom() - (all.height() * 0.158).clamp(119., 142.)).max(top + 1.);
                 let view = Rect::from_min_max(pos2(left, top), pos2(right, bottom));
                 let header = Rect::from_min_max(all.min, pos2(all.right(), top));
                 self.header(ui, header, &model, &mut actions);
@@ -114,7 +130,7 @@ impl Panels {
                 let detail = Rect::from_min_max(view.right_top(), all.max);
                 inspector::show(&mut child(ui, "inspector", detail), &model, &mut actions);
                 let chat = Rect::from_min_max(view.left_bottom(), pos2(right, all.bottom()));
-                self.assistant(&mut child(ui, "draft", chat));
+                self.assistant(&mut child(ui, "draft", chat), &model);
                 let response = viewport(ui, view, &model, &mut actions);
                 for x in [left, right] {
                     ui.painter().vline(x, top..=all.bottom(), (1., BORDER));
@@ -124,8 +140,29 @@ impl Panels {
                 response
             })
             .inner;
+        if model.assistant.review.as_ref().is_some_and(|r| !r.preview) {
+            self.ai.clear_key(ctx);
+            self.dialog = Some(Dialog::Review);
+        }
         if let Some(dialog) = self.dialog {
             self.modal(ctx, dialog, &model);
+        }
+        if !model.playing
+            && self.dialog.is_none()
+            && !ctx.wants_keyboard_input()
+            && !model.assistant.review.as_ref().is_some_and(|r| r.preview)
+        {
+            ctx.input(|i| {
+                if i.modifiers.command {
+                    if i.key_pressed(egui::Key::Y)
+                        || i.modifiers.shift && i.key_pressed(egui::Key::Z)
+                    {
+                        actions.push(Action::Redo);
+                    } else if i.key_pressed(egui::Key::Z) {
+                        actions.push(Action::Undo);
+                    }
+                }
+            });
         }
         self.previous = model.selected;
         PanelOutput { viewport, actions }
@@ -138,13 +175,43 @@ impl Panels {
         let x = r.left();
         icon(p, pos2(x + 28., y), 27., Icon::Primitive(Shape::Cube), MINT);
         label(p, pos2(x + 50., y), "REngine", 20., TEXT);
-        if r.width() > 775. {
+        if r.width() > 1050. {
             p.vline(x + 145., y - 11.0..=y + 11.0, (1., BORDER));
             icon(p, pos2(x + 169., y), 16., Icon::Folder, DIM);
             label(p, pos2(x + 185., y), "Pine Ridge", 14., MID);
         }
 
         let center = r.center().x;
+        let lock = model.assistant.review.as_ref().is_some_and(|r| r.preview);
+        for (idx, name, action) in [(0, "Undo", Action::Undo), (1, "Redo", Action::Redo)] {
+            let b =
+                Rect::from_center_size(pos2(center - 192. + idx as f32 * 62., y), vec2(56., 30.));
+            let enabled = model.history[idx] && !model.playing && !lock;
+            if enabled {
+                let response = click(ui, b, name).on_hover_text(if idx == 0 {
+                    "Ctrl+Z"
+                } else {
+                    "Ctrl+Shift+Z"
+                });
+                if response.hovered() {
+                    p.rect_filled(b, 5, HOVER);
+                }
+                if response.clicked() {
+                    out.push(action);
+                }
+            }
+            p.text(
+                b.center(),
+                Align2::CENTER_CENTER,
+                name,
+                FontId::proportional(13.),
+                if enabled {
+                    TEXT
+                } else {
+                    DIM.gamma_multiply(0.6)
+                },
+            );
+        }
         let modes = Rect::from_center_size(r.center(), vec2(164., 36.));
         p.rect_filled(modes, 8, INSET);
         for (playing, title, symbol) in [(false, "Edit", Icon::Pen), (true, "Play", Icon::Play)] {
@@ -152,7 +219,18 @@ impl Panels {
                 pos2(center + if playing { 40. } else { -40. }, y),
                 vec2(79., 30.),
             );
-            if model.playing == playing {
+            if playing
+                && !model.playing
+                && (model.assistant.busy || model.assistant.review.is_some())
+            {
+                p.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    "Play",
+                    FontId::proportional(13.),
+                    DIM,
+                );
+            } else if model.playing == playing {
                 let fg = if playing { MINT } else { TEXT };
                 p.rect_filled(rect, 5, if playing { ACTIVE } else { HOVER });
                 icon(p, rect.center() - vec2(19., 0.), 15., symbol, fg);
@@ -179,7 +257,7 @@ impl Panels {
             if compact { "" } else { "AI Account" },
             false,
         )
-        .on_hover_text("AI provider information")
+        .on_hover_text("AI accounts, Meshy and Blender")
         .clicked()
         {
             self.dialog = Some(Dialog::Account);
@@ -204,63 +282,6 @@ impl Panels {
         }
     }
 
-    fn assistant(&mut self, ui: &mut Ui) {
-        let r = ui.max_rect().shrink2(vec2(15., 12.));
-        let y = r.top() + 11.;
-        let p = ui.painter().clone();
-        icon(&p, pos2(r.left() + 9., y), 17., Icon::Spark, MINT);
-        label(&p, pos2(r.left() + 26., y), "AI Assistant", 15., TEXT);
-        if r.width() > 350. {
-            label(
-                &p,
-                pos2(r.left() + 119., y),
-                "Offline  /  Phase 2",
-                12.,
-                DIM,
-            );
-        }
-        let drafts = Rect::from_min_size(pos2(r.right() - 100., y - 12.), vec2(100., 24.));
-        if button(
-            ui,
-            drafts,
-            "drafts",
-            Icon::File,
-            &format!("Drafts ({})", self.drafts.len()),
-            false,
-        )
-        .on_hover_text("Private drafts in this session")
-        .clicked()
-        {
-            self.dialog = Some(Dialog::Drafts);
-        }
-        let input = Rect::from_min_max(r.min + vec2(0., 34.), r.max);
-        p.rect(input, 8, INSET, (1., BORDER), egui::StrokeKind::Inside);
-        let editing = Rect::from_min_max(input.min + vec2(11., 4.), input.max - vec2(88., 4.));
-        let text = egui::TextEdit::singleline(&mut self.draft)
-            .frame(false)
-            .char_limit(4096)
-            .hint_text("Describe a scene change…")
-            .text_color(TEXT)
-            .desired_width(editing.width());
-        let response = ui.place(editing, text);
-        let save = Rect::from_center_size(input.right_center() - vec2(46., 0.), vec2(78., 30.));
-        if self.draft.trim().is_empty() {
-            p.text(
-                save.center(),
-                Align2::CENTER_CENTER,
-                "Save draft",
-                FontId::proportional(13.),
-                DIM,
-            );
-        } else if button(ui, save, "save", Icon::Plus, "Draft", true)
-            .on_hover_text("Save privately for this session")
-            .clicked()
-            || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-        {
-            self.drafts.push(std::mem::take(&mut self.draft));
-        }
-    }
-
     fn modal(&mut self, ctx: &Context, dialog: Dialog, model: &PanelModel<'_>) {
         let frame = Frame::window(&ctx.style())
             .inner_margin(22)
@@ -268,18 +289,35 @@ impl Panels {
         let modal = egui::Modal::new(egui::Id::new("project_dialog")).frame(frame);
         let response = modal.show(ctx, |ui| self.dialog_contents(ui, dialog, model));
         if response.should_close() {
+            if matches!(dialog, Dialog::Review)
+                && model.assistant.review.as_ref().is_some_and(|r| !r.preview)
+                && self.ai.request.is_none()
+            {
+                self.ai.request = Some(crate::Request::Cancel);
+            }
+            self.ai.clear_key(ctx);
             self.dialog = None;
         }
     }
 
     fn dialog_contents(&mut self, ui: &mut Ui, dialog: Dialog, model: &PanelModel<'_>) {
         let ctx = ui.ctx().clone();
-        let wide = matches!(dialog, Dialog::Snapshot);
-        ui.set_width((if wide { 660.0_f32 } else { 382. }).min(ctx.content_rect().width() - 64.));
+        let wide = matches!(dialog, Dialog::Snapshot | Dialog::Review);
+        ui.set_width(
+            (if wide {
+                660.0_f32
+            } else if matches!(dialog, Dialog::Account) {
+                460.
+            } else {
+                382.
+            })
+            .min(ctx.content_rect().width() - 64.),
+        );
         let r = row(ui, 30.);
         let title = match dialog {
             Dialog::Room => "Room details",
-            Dialog::Account => "AI account",
+            Dialog::Account => "Accounts & tools",
+            Dialog::Review => "Review details",
             Dialog::Snapshot => "scene.json",
             Dialog::Drafts => "Private drafts",
         };
@@ -308,16 +346,29 @@ impl Panels {
                 ui.separator();
                 ui.label("Rooms, invites and live collaboration are planned for Phase 3.");
             }
-            Dialog::Account => {
-                ui.label(
-                    "No AI account is connected. Drafts stay in memory until you close the editor.",
-                );
-                ui.separator();
-                ui.label(concat!(
-                    "Phase 2 will add local account connections for OpenAI, ",
-                    "Anthropic, Gemini, OpenRouter, Ollama and OpenAI-compatible services."
-                ));
-                ui.label("Never paste credentials into a draft.");
+            Dialog::Account => self.ai.accounts(ui, model),
+            Dialog::Review => {
+                if let Some(review) = &model.assistant.review {
+                    ui.strong(&review.title);
+                    egui::ScrollArea::vertical()
+                        .max_height(ctx.content_rect().height() * 0.6)
+                        .show(ui, |ui| {
+                            ui.label(&review.detail);
+                        });
+                    if !review.preview {
+                        ui.add_space(10.);
+                        ui.horizontal(|ui| {
+                            if crate::assistant::primary(ui, review.confirm, true) {
+                                self.ai.request = Some(crate::Request::Accept);
+                                ui.close();
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.ai.request = Some(crate::Request::Cancel);
+                                ui.close();
+                            }
+                        });
+                    }
+                }
             }
             Dialog::Snapshot => {
                 ui.label("Read-only snapshot of the project in memory");
@@ -374,7 +425,9 @@ fn viewport(ui: &Ui, r: Rect, model: &PanelModel<'_>, out: &mut Vec<Action>) -> 
     );
     let bar = Rect::from_min_size(r.min + vec2(12., 12.), vec2(181., 32.));
     p.rect(bar, 7, HEADER, (1., BORDER), egui::StrokeKind::Inside);
-    let mode = if model.playing {
+    let mode = if model.assistant.review.as_ref().is_some_and(|r| r.preview) {
+        "Preview"
+    } else if model.playing {
         "Playtest"
     } else {
         "Perspective"

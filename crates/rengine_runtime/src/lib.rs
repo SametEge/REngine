@@ -2,9 +2,11 @@
 
 mod application;
 mod frame;
+mod history;
 mod interaction;
 mod session;
 mod starter;
+mod studio;
 
 pub use application::run;
 pub use rengine_core::PROTOCOL_VERSION;
@@ -18,6 +20,9 @@ use thiserror::Error;
 /// Recoverable startup, frame and authoring failures.
 #[derive(Debug, Error)]
 pub enum EditorError {
+    /// Failed to create the asynchronous worker pool.
+    #[error("could not start the editor worker pool")]
+    Worker(#[source] std::io::Error),
     /// Platform resources for the graphics startup worker were unavailable.
     #[error("could not start graphics worker: {0}")]
     Startup(std::io::Error),

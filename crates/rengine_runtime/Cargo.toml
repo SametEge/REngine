@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+tokio.workspace = true
 rengine_core.workspace = true
 rengine_assets.workspace = true
 bevy_ecs.workspace = true

@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::{Component, Entity, Query, ResMut, Resource};
 use glam::Vec3;
-use rengine_ai::ProposalReceiver;
 use rengine_audio::ClipPool;
 use rengine_collab::CollabTransport;
 use rengine_core::{
@@ -12,9 +11,10 @@ use rengine_ecs::{Simulation, World};
 use rengine_physics::PhysicsWorld;
 use rengine_render::Instance;
 use rengine_ui::Action;
-use uuid::Uuid;
 
-use crate::{EditorError, FIXED_HZ, interaction::Camera, starter};
+use crate::{
+    EditorError, FIXED_HZ, history::History, interaction::Camera, starter, studio::Studio,
+};
 
 #[derive(Component)]
 struct Primitive {
@@ -70,8 +70,8 @@ pub struct EditorSession {
     pub play: Option<PlaySession>,
     /// Optional asynchronous room adapter.
     pub room: Option<Box<dyn CollabTransport>>,
-    /// Optional outstanding AI result.
-    pub proposal: Option<ProposalReceiver>,
+    pub(super) history: History,
+    pub(super) studio: Studio,
     pub(super) selected: Option<EntityUid>,
     pub(super) camera: Camera,
     pub(super) grid: bool,
@@ -97,7 +97,8 @@ impl EditorSession {
             project: initial.project,
             play: None,
             room: None,
-            proposal: None,
+            history: History::default(),
+            studio: Studio::default(),
             selected: Some(initial.selected),
             camera: Camera::default(),
             grid: true,
@@ -108,11 +109,35 @@ impl EditorSession {
     }
 
     fn commit(&mut self, op: SceneOp) -> Result<(), SceneError> {
-        self.project.apply(&OpBatch {
-            batch_id: Uuid::new_v4(),
-            base_revision: self.project.revision(),
-            ops: vec![op],
-        })
+        self.history
+            .commit(&mut self.project, self.selected, vec![op])?;
+        if !self.studio.models.is_empty() {
+            self.prune_models();
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply_proposal(
+        &mut self,
+        batch: &OpBatch,
+        selection: Option<EntityUid>,
+    ) -> Result<(), SceneError> {
+        self.history
+            .record(&mut self.project, self.selected, batch)?;
+        self.selected = selection.filter(|id| self.project.entities().contains_key(id));
+        Ok(())
+    }
+
+    pub(super) fn visible_scene(&self) -> &ProjectSnapshot {
+        self.studio.preview().unwrap_or(&self.project)
+    }
+
+    pub(super) fn visible_selection(&self) -> Option<EntityUid> {
+        if self.studio.preview().is_some() {
+            self.studio.preview_selection()
+        } else {
+            self.selected
+        }
     }
 
     fn toggle_play(&mut self) -> Result<(), EditorError> {
@@ -158,16 +183,50 @@ impl EditorSession {
 
     pub(super) fn action(&mut self, action: Action) -> Result<(), EditorError> {
         self.message = None;
+        if self.studio.preview().is_some()
+            && !matches!(
+                action,
+                Action::ResetCamera | Action::ToggleGrid | Action::Focus(_)
+            )
+        {
+            return Ok(());
+        }
         match action {
+            Action::TogglePlay if self.studio.active() => {
+                self.message = Some("Finish or dismiss the current request before Play.".into())
+            }
             Action::TogglePlay => self.toggle_play()?,
             Action::ToggleGrid => self.grid = !self.grid,
             Action::ResetCamera => self.camera = Camera::default(),
             Action::Focus(id) => {
-                if let Some(data) = self.project.entities().get(&id) {
-                    self.camera.focus(&data.transform);
+                if let Some(t) = self
+                    .visible_scene()
+                    .entities()
+                    .get(&id)
+                    .map(|d| d.transform)
+                {
+                    self.camera.focus(&t);
                 }
             }
             _ if self.play.is_some() => return Ok(()),
+            Action::Undo | Action::Redo => {
+                let available = self.history.available();
+                self.history.step(
+                    &mut self.project,
+                    &mut self.selected,
+                    action == Action::Redo,
+                )?;
+                if available[usize::from(action == Action::Redo)] {
+                    self.studio.view.message = if action == Action::Redo {
+                        "Edit restored."
+                    } else {
+                        "Edit undone."
+                    }
+                    .into();
+                    self.studio.view.account_feedback = false;
+                    self.studio.view.error = false;
+                }
+            }
             Action::Select(selection) => {
                 self.selected = selection.filter(|id| self.project.entities().contains_key(id))
             }
@@ -234,8 +293,8 @@ impl EditorSession {
                 }
             }
         } else {
-            for (&id, data) in self.project.entities() {
-                let mut draw = instance(data, self.selected == Some(id));
+            for (&id, data) in self.visible_scene().entities() {
+                let mut draw = instance(data, self.visible_selection() == Some(id));
                 if let Some((_, transform)) = preview.filter(|(target, _)| *target == id) {
                     draw.transform = transform;
                 }

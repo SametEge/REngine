@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "REngine asset request v1",
+  "description": "An asset request is a single local proposal. The author reviews it before external work can begin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tool", "arguments"],
+  "properties": {
+    "tool": { "type": "string" },
+    "arguments": { "type": "object" }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "tool": { "const": "meshy_generate" },
+        "arguments": { "$ref": "#/$defs/meshy_generate" }
+      }
+    },
+    {
+      "properties": {
+        "tool": { "const": "blender_model" },
+        "arguments": { "$ref": "#/$defs/blender_model" }
+      }
+    }
+  ],
+  "$defs": {
+    "meshy_generate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt"],
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "A model description of 1 to 600 characters.",
+          "minLength": 1,
+          "maxLength": 600,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "blender_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "height", "ratio"],
+      "properties": {
+        "shape": {
+          "type": "string",
+          "enum": ["selected", "torus", "monkey", "cone", "cylinder", "sphere", "cube", "crate", "barrel"],
+          "description": "Use selected to process a copy of a selected imported mesh."
+        },
+        "height": { "type": "number", "minimum": 0.01, "maximum": 1000, "description": "Target height in meters." },
+        "ratio": { "type": "number", "minimum": 0.01, "maximum": 1, "description": "Fraction of triangles to keep." }
+      }
+    }
+  }
+}

@@ -5,11 +5,16 @@ mod passes;
 #[cfg(test)]
 mod tests;
 
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
+
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3};
 use passes::{Passes, Targets};
-use rengine_assets::{AssetError, AssetPool, Handle};
-use rengine_core::{SceneError, Shape, Transform};
+use rengine_assets::{AssetError, AssetPool, Handle, Model};
+use rengine_core::{EntityUid, Lighting, SceneError, Shape, Transform};
 use thiserror::Error;
 pub use wgpu;
 
@@ -29,7 +34,7 @@ pub struct Mesh {
 /// One frame's render input, detached from the simulation world.
 #[derive(Clone, Copy)]
 pub struct Instance {
-    /// Selects one of the primitive meshes cached by the renderer.
+    /// Selects a primitive or imported mesh cached by the renderer.
     pub shape: Shape,
     /// World pose for this frame.
     pub transform: Transform,
@@ -54,8 +59,11 @@ pub enum RenderError {
     /// An invalid display color was passed to the renderer.
     #[error("expected a finite sRGB color in the unit interval")]
     InvalidColor,
+    /// A mesh reference could not be resolved before rendering.
+    #[error("missing imported mesh or material")]
+    MissingModel,
     /// The upload exceeds the graphics device or CPU allocation limits.
-    #[error("scene exceeds instance buffer capacity")]
+    #[error("scene exceeds graphics resource limits")]
     Capacity,
 }
 
@@ -82,10 +90,17 @@ struct Frame {
     sun_projection: [[f32; 4]; 4],
     sun: [f32; 3],
     grid: f32,
+    radiance: [f32; 4],
 }
 
 impl Frame {
-    fn new(camera: Mat4, objects: &[Instance], grid: bool) -> Result<Self, RenderError> {
+    fn new(
+        camera: Mat4,
+        objects: &[Instance],
+        grid: bool,
+        lighting: Lighting,
+    ) -> Result<Self, RenderError> {
+        lighting.validate()?;
         if !camera.is_finite() || camera.determinant() == 0.0 {
             return Err(RenderError::InvalidCamera);
         }
@@ -94,7 +109,13 @@ impl Frame {
             return Err(RenderError::InvalidCamera);
         }
         // Fit a view-independent shadow volume to the scene and its ground projections.
-        let sun = Vec3::new(-0.62, 1.0, 0.43).normalize();
+        let (east, north) = lighting.azimuth_degrees.to_radians().sin_cos();
+        let (up, horizontal) = lighting.elevation_degrees.to_radians().sin_cos();
+        let sun = Vec3::new(east * horizontal, up, -north * horizontal);
+        // Keep the original warm daylight exposure at 50,000 lux.
+        let power = Vec3::from(lighting.color) * (lighting.illuminance_lux / 50_000.);
+        let direct = Vec3::new(1., 0.88, 0.71) * power;
+        let shadow = power.max_element().min(1.) * (up / 0.02).clamp(0., 1.);
         let mut min = Vec3::splat(f32::MAX);
         let mut max = Vec3::splat(f32::MIN);
         for object in objects {
@@ -104,7 +125,13 @@ impl Frame {
             }
             let center = Vec3::from(object.transform.translation);
             let radius = Vec3::from(object.transform.scale).length() * 0.5;
-            let ground = center - sun * (center.y / sun.y);
+            // At grazing angles a projected ground point can be arbitrarily distant.
+            // Keep the light volume tight for shadows between visible objects.
+            let ground = if up > 0.02 {
+                center - sun * (center.y / sun.y)
+            } else {
+                center
+            };
             min = min.min(center.min(ground) - radius);
             max = max.max(center.max(ground) + radius);
         }
@@ -113,8 +140,9 @@ impl Frame {
         } else {
             ((min + max) * 0.5, (max - min).length() * 0.5 + 0.25)
         };
+        let vertical = if up.abs() > 0.999 { Vec3::Z } else { Vec3::Y };
         let light_view =
-            glam::camera::rh::view::look_at_mat4(center + sun * (radius + 1.0), center, Vec3::Y);
+            glam::camera::rh::view::look_to_mat4(center + sun * (radius + 1.0), -sun, vertical);
         let light_projection = glam::camera::rh::proj::directx::orthographic(
             -radius,
             radius,
@@ -129,14 +157,16 @@ impl Frame {
             sun_projection: (light_projection * light_view).to_cols_array_2d(),
             sun: sun.to_array(),
             grid: f32::from(grid),
+            radiance: direct.extend(shadow).to_array(),
         })
     }
 }
 
 struct Batch {
-    shape: Shape,
     mesh: Handle<Mesh>,
     range: std::ops::Range<u32>,
+    source: Option<Arc<Model>>,
+    textures: Vec<wgpu::BindGroup>,
 }
 
 /// One off-screen viewport. All graphics resources belong to the constructing device.
@@ -144,7 +174,9 @@ pub struct SceneRenderer {
     passes: Passes,
     targets: Targets,
     meshes: AssetPool<Mesh>,
-    batches: Vec<Batch>,
+    batches: BTreeMap<Shape, Batch>,
+    white: OnceLock<wgpu::BindGroup>,
+    lighting: Lighting,
     staging: Vec<PackedInstance>,
     instances: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -168,13 +200,17 @@ impl SceneRenderer {
     /// Upload each primitive once and allocate the initial viewport attachments.
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Result<Self, RenderError> {
         let mut meshes = AssetPool::new()?;
-        let mut batches = Vec::with_capacity(PRIMITIVES.len());
+        let mut batches = BTreeMap::new();
         for shape in PRIMITIVES {
-            batches.push(Batch {
+            batches.insert(
                 shape,
-                mesh: meshes.insert(Mesh::upload(device, shape))?,
-                range: 0..0,
-            });
+                Batch {
+                    mesh: meshes.insert(Mesh::upload(device, shape))?,
+                    range: 0..0,
+                    source: None,
+                    textures: Vec::new(),
+                },
+            );
         }
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Scene frame uniforms"),
@@ -193,10 +229,78 @@ impl SceneRenderer {
             targets,
             meshes,
             batches,
+            white: OnceLock::new(),
+            lighting: Lighting::default(),
             staging: Vec::new(),
             instances: instance_buffer(device, 128 * size_of::<PackedInstance>() as u64),
             uniform,
         })
+    }
+
+    /// Set the sun for the next frame. Invalid descriptors fail frame validation.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = lighting;
+    }
+
+    /// Synchronize immutable project assets with this device, retaining unchanged
+    /// buffers and material bindings across frames. Include assets needed by undo.
+    pub fn sync_models(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        models: &BTreeMap<EntityUid, Arc<Model>>,
+    ) -> Result<(), RenderError> {
+        let removed = self.batches.extract_if(
+            ..,
+            |shape, _| matches!(shape, Shape::Mesh(id) if !models.contains_key(id)),
+        );
+        for (_, old) in removed {
+            self.meshes.remove(old.mesh)?;
+        }
+        for (&id, model) in models {
+            let shape = Shape::Mesh(id);
+            if self
+                .batches
+                .get(&shape)
+                .and_then(|batch| batch.source.as_ref())
+                .is_some_and(|cached| Arc::ptr_eq(cached, model))
+            {
+                continue;
+            }
+            let limits = device.limits();
+            if size_of_val(model.vertices()) as u64 > limits.max_buffer_size
+                || size_of_val(model.indices()) as u64 > limits.max_buffer_size
+                || model.textures().iter().any(|image| {
+                    image.width().max(image.height()) > limits.max_texture_dimension_2d
+                })
+            {
+                return Err(RenderError::Capacity);
+            }
+            let textures = model
+                .textures()
+                .iter()
+                .map(|image| {
+                    self.passes.base_color(
+                        device,
+                        queue,
+                        image.width(),
+                        image.height(),
+                        image.as_raw(),
+                    )
+                })
+                .collect();
+            let mesh = Mesh::from_slices(device, model.vertices(), model.indices());
+            let batch = Batch {
+                mesh: self.meshes.insert(mesh)?,
+                source: Some(Arc::clone(model)),
+                textures,
+                range: 0..0,
+            };
+            if let Some(old) = self.batches.insert(shape, batch) {
+                self.meshes.remove(old.mesh)?;
+            }
+        }
+        Ok(())
     }
 
     /// Recreate attachments only on a size change. Refresh the UI registration afterwards.
@@ -228,9 +332,9 @@ impl SceneRenderer {
         self.staging
             .try_reserve(objects.len())
             .map_err(|_| RenderError::Capacity)?;
-        for batch in &mut self.batches {
+        for (&shape, batch) in &mut self.batches {
             let start = self.staging.len() as u32;
-            for object in objects.iter().filter(|obj| obj.shape == batch.shape) {
+            for object in objects.iter().filter(|obj| obj.shape == shape) {
                 let t = object.transform;
                 let model = Mat4::from_scale_rotation_translation(
                     Vec3::from(t.scale),
@@ -245,6 +349,9 @@ impl SceneRenderer {
             }
             batch.range = start..self.staging.len() as u32;
         }
+        if self.staging.len() != objects.len() {
+            return Err(RenderError::MissingModel);
+        }
         let upload = bytemuck::cast_slice(&self.staging);
         let required = upload.len() as u64;
         if required > self.instances.size() {
@@ -256,16 +363,34 @@ impl SceneRenderer {
         Ok(())
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> Result<(), RenderError> {
+    fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        albedo: Option<&wgpu::BindGroup>,
+    ) -> Result<(), RenderError> {
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        for batch in &self.batches {
+        for batch in self.batches.values() {
             if batch.range.is_empty() {
                 continue;
             }
             let mesh = self.meshes.get(batch.mesh)?;
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..mesh.index_count, 0, batch.range.clone());
+            // The depth-only pass draws all parts in a single call.
+            if let (Some(white), Some(model)) = (albedo, &batch.source) {
+                for part in model.parts() {
+                    let group = match part.texture {
+                        Some(index) => {
+                            batch.textures.get(index).ok_or(RenderError::MissingModel)?
+                        }
+                        None => white,
+                    };
+                    pass.set_bind_group(2, group, &[]);
+                    pass.draw_indexed(part.indices.clone(), 0, batch.range.clone());
+                }
+            } else {
+                pass.draw_indexed(0..mesh.index_count, 0, batch.range.clone());
+            }
         }
         Ok(())
     }
@@ -281,10 +406,13 @@ impl SceneRenderer {
         instances: &[Instance],
         grid: bool,
     ) -> Result<(), RenderError> {
-        let frame = Frame::new(view_projection, instances, grid)?;
+        let frame = Frame::new(view_projection, instances, grid, self.lighting)?;
         self.prepare(device, queue, instances)?;
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&frame));
         let passes = &self.passes;
+        let white = self
+            .white
+            .get_or_init(|| passes.base_color(device, queue, 1, 1, &[255; 4]));
         let targets = &self.targets;
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -298,7 +426,7 @@ impl SceneRenderer {
             });
             pass.set_pipeline(&passes.shadow);
             pass.set_bind_group(0, &passes.frame, &[]);
-            self.draw(&mut pass)?;
+            self.draw(&mut pass, None)?;
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -321,7 +449,8 @@ impl SceneRenderer {
             pass.set_pipeline(&passes.mesh);
             pass.set_bind_group(0, &passes.frame, &[]);
             pass.set_bind_group(1, &passes.lighting, &[]);
-            self.draw(&mut pass)?;
+            pass.set_bind_group(2, white, &[]);
+            self.draw(&mut pass, Some(white))?;
             pass.set_pipeline(&passes.grid);
             pass.draw(0..3, 0..1);
         }

@@ -86,7 +86,7 @@ fn pipeline(
         wgpu::VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x2, 8 => Float32x3],
         },
         wgpu::VertexBufferLayout {
             array_stride: size_of::<PackedInstance>() as u64,
@@ -158,9 +158,57 @@ pub(super) struct Passes {
     pub frame: wgpu::BindGroup,
     pub lighting: wgpu::BindGroup,
     pub shadow_map: wgpu::TextureView,
+    pub albedo: wgpu::BindGroupLayout,
+    pub linear: wgpu::Sampler,
 }
 
 impl Passes {
+    /// Hardware sRGB decoding keeps material factors and shading in linear space.
+    pub fn base_color(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> wgpu::BindGroup {
+        use wgpu::util::{DeviceExt, TextureDataOrder};
+        let texture = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Base color image"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            TextureDataOrder::MipMajor,
+            rgba,
+        );
+        let view = texture.create_view(&Default::default());
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Base color binding"),
+            layout: &self.albedo,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.linear),
+                },
+            ],
+        })
+    }
+
     pub fn new(device: &wgpu::Device, uniform: &wgpu::Buffer) -> Self {
         let scene = device.create_shader_module(wgpu::include_wgsl!("scene.wgsl"));
         let outline = device.create_shader_module(wgpu::include_wgsl!("outline.wgsl"));
@@ -235,9 +283,38 @@ impl Passes {
                 },
             ],
         });
+        let albedo = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Base color"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let linear = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Albedo bilinear"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Scene pass"),
-            bind_group_layouts: &[&frame_layout, &lighting_layout],
+            bind_group_layouts: &[&frame_layout, &lighting_layout, &albedo],
             push_constant_ranges: &[],
         });
         Self {
@@ -248,6 +325,8 @@ impl Passes {
             frame,
             lighting,
             shadow_map,
+            albedo,
+            linear,
         }
     }
 }

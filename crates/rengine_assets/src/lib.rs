@@ -1,5 +1,11 @@
 //! Process-local, typed asset pools. Persist stable project IDs separately.
 
+pub mod blender;
+mod glb;
+mod model;
+
+pub use model::{MAX_GLB_BYTES, Model, ModelError, ModelPart, ModelVertex};
+
 use std::{
     collections::TryReserveError,
     marker::PhantomData,

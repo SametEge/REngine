@@ -54,7 +54,7 @@ impl<'a> Folder<'a> {
             if selected && reveal {
                 response.scroll_to_me(None);
             }
-            if !model.playing && response.clicked() {
+            if !model.read_only() && response.clicked() {
                 out.push(Action::Select(Some(id)));
             }
             if response.double_clicked() {
@@ -163,7 +163,7 @@ pub(crate) fn show(
         12.,
         DIM,
     );
-    if !model.playing {
+    if !model.read_only() {
         let add = Rect::from_center_size(header.right_center() - vec2(27., 0.), vec2(29., 26.));
         let resp = button(ui, add, "add", Icon::Plus, "", false).on_hover_text("Add primitive");
         Popup::menu(&resp).show(|ui| primitive_menu(ui, out));
@@ -249,7 +249,7 @@ pub(crate) fn show(
         label(&p, center + vec2(14., 0.), title, 13., MID);
         if title == "Primitives" {
             Popup::menu(&response).show(|ui| {
-                if model.playing {
+                if model.read_only() {
                     ui.label("Stop the playtest to add objects.");
                 } else {
                     primitive_menu(ui, out);

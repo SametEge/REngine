@@ -11,6 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zeroize = "1"
+rengine_ai.workspace = true
+rengine_assets.workspace = true
 rengine_core.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true

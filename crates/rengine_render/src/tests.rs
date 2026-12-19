@@ -32,13 +32,13 @@ fn cube() -> Instance {
 #[test]
 fn reject_invalid_inputs_before_upload() {
     assert!(matches!(
-        Frame::new(Mat4::ZERO, &[], false),
+        Frame::new(Mat4::ZERO, &[], false, Lighting::default()),
         Err(RenderError::InvalidCamera)
     ));
     let mut invalid = cube();
     invalid.color[2] = f32::NAN;
     assert!(matches!(
-        Frame::new(Mat4::IDENTITY, &[invalid], true),
+        Frame::new(Mat4::IDENTITY, &[invalid], true, Lighting::default()),
         Err(RenderError::InvalidColor)
     ));
 }
@@ -47,7 +47,7 @@ fn reject_invalid_inputs_before_upload() {
 fn shadow_bounds_follow_translated_objects() -> Result<(), RenderError> {
     let mut moved = cube();
     moved.transform.translation = [50.0, 17.0, -42.0];
-    let frame = Frame::new(Mat4::IDENTITY, &[moved], true)?;
+    let frame = Frame::new(Mat4::IDENTITY, &[moved], true, Lighting::default())?;
     let point = Vec3::from(moved.transform.translation);
     let light = Vec3::from(frame.sun);
     let projection = Mat4::from_cols_array_2d(&frame.sun_projection);
@@ -55,6 +55,88 @@ fn shadow_bounds_follow_translated_objects() -> Result<(), RenderError> {
         let clip = projection.project_point3(world);
         assert!(clip.x.abs() < 1.0 && clip.y.abs() < 1.0 && (0.0..1.0).contains(&clip.z));
     }
+    Ok(())
+}
+
+#[test]
+fn sun_stays_finite_at_horizon_and_poles() -> Result<(), RenderError> {
+    for elevation_degrees in [-90., -0.001, 0., 0.001, 90.] {
+        let light = Lighting {
+            azimuth_degrees: 90.,
+            elevation_degrees,
+            illuminance_lux: 25_000.,
+            color: [1., 0., 0.],
+        };
+        let frame = Frame::new(Mat4::IDENTITY, &[cube()], true, light)?;
+        let projection = Mat4::from_cols_array_2d(&frame.sun_projection);
+        assert!(projection.is_finite() && projection.determinant() != 0.);
+        assert!(Vec3::from(frame.sun).is_normalized());
+        if elevation_degrees == 0. {
+            assert!(Vec3::from(frame.sun).abs_diff_eq(Vec3::X, 1e-6));
+        }
+        assert_eq!(frame.radiance[..3], [0.5, 0., 0.]);
+    }
+    let invalid = Lighting {
+        illuminance_lux: f32::NAN,
+        ..Lighting::default()
+    };
+    assert!(matches!(
+        Frame::new(Mat4::IDENTITY, &[], false, invalid),
+        Err(RenderError::Transform(SceneError::InvalidLighting))
+    ));
+    Ok(())
+}
+
+// A self-contained triangle with a one-pixel green PNG. Vertex and instance
+// colors are white, so a green result can only come from the texture binding.
+fn textured_triangle() -> Result<Model, rengine_assets::ModelError> {
+    let mut json = br#"{
+      "asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+      "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],
+      "accessors":[
+        {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+        {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}
+      ],
+      "buffers":[{"byteLength":132}],
+      "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},
+                     {"buffer":0,"byteOffset":60,"byteLength":72}],
+      "images":[{"bufferView":2,"mimeType":"image/png"}],"textures":[{"source":0}],
+      "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}]
+    }"#
+    .to_vec();
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let mut data = b"glTF".to_vec();
+    data.extend(2u32.to_le_bytes());
+    data.extend((28 + json.len() as u32 + 132).to_le_bytes());
+    data.extend((json.len() as u32).to_le_bytes());
+    data.extend(b"JSON");
+    data.extend(json);
+    data.extend(132u32.to_le_bytes());
+    data.extend(b"BIN\0");
+    let vertices_uv = [
+        -1f32, -1., 0., 1., -1., 0., 0., 1., 0., 0., 0., 1., 0., 0.5, 1.,
+    ];
+    data.extend(vertices_uv.into_iter().flat_map(f32::to_le_bytes));
+    data.extend([
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 15, 73, 68, 65, 84, 120, 1, 1, 4, 0, 251, 255, 0, 0,
+        255, 0, 2, 2, 1, 0, 65, 21, 221, 66, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    Model::from_glb(&data)
+}
+
+#[test]
+fn material_ranges_reference_embedded_texture() -> Result<(), Box<dyn Error>> {
+    let triangle = textured_triangle()?;
+    assert_eq!(triangle.indices(), &[0, 1, 2]);
+    let part = triangle
+        .parts()
+        .first()
+        .ok_or("expected a material range")?;
+    assert_eq!(part.indices, 0..3);
+    assert_eq!(part.texture, Some(0));
+    let image = triangle.textures().first().ok_or("expected a texture")?;
+    assert_eq!(image.as_raw(), &[0, 255, 0, 255]);
     Ok(())
 }
 
@@ -70,8 +152,77 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
     renderer.resize(&device, 128, 128);
     let camera = glam::camera::rh::proj::directx::perspective(0.85, 1.0, 0.1, 80.0)
         * glam::camera::rh::view::look_at_mat4(Vec3::new(1.7, 2.0, 3.0), Vec3::Y * 0.5, Vec3::Y);
+    let image = readback(&mut renderer, &device, &queue, camera, cube())?;
+    let pixels = image.as_chunks::<4>().0.iter();
+    assert!(pixels.clone().all(|pixel| pixel[3] == 255));
+    assert!(
+        pixels.clone().any(|pixel| pixel[0] > 180 && pixel[1] < 125),
+        "expected a sunlit orange face"
+    );
+    assert!(
+        pixels
+            .clone()
+            .any(|pixel| pixel[0] < 120 && pixel[1] > 225 && pixel[2] > 155),
+        "expected a mint selection edge"
+    );
+
+    let id = EntityUid::generate();
+    let models = BTreeMap::from([(id, Arc::new(textured_triangle()?))]);
+    let mut instance = cube();
+    instance.shape = Shape::Mesh(id);
+    instance.selected = false;
+    instance.color = [1.; 3];
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    renderer.sync_models(&device, &queue, &models)?;
+    let handle = renderer
+        .batches
+        .get(&instance.shape)
+        .ok_or("missing batch")?
+        .mesh;
+    renderer.sync_models(&device, &queue, &models)?;
+    assert_eq!(renderer.meshes.get(handle)?.index_count, 3);
+    let sun = Lighting {
+        azimuth_degrees: 180.,
+        elevation_degrees: 15.,
+        ..Lighting::default()
+    };
+    renderer.set_lighting(sun);
+    let image = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let center = 64 * 128 + 64;
+    let lit = image.as_chunks::<4>().0[center];
+    assert!(
+        lit[0] < 10 && lit[1] > 235 && lit[2] < 10,
+        "expected green GLB texture, got {lit:?}"
+    );
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    renderer.set_lighting(Lighting {
+        illuminance_lux: 0.,
+        ..sun
+    });
+    let image = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let ambient = image.as_chunks::<4>().0[center];
+    assert!(
+        ambient[1] < 195 && ambient[1] > 115,
+        "expected ambient lighting, got {ambient:?}"
+    );
+    renderer.sync_models(&device, &queue, &BTreeMap::new())?;
+    assert!(renderer.meshes.get(handle).is_err());
+    assert!(matches!(
+        renderer.prepare(&device, &queue, &[instance]),
+        Err(RenderError::MissingModel)
+    ));
+    Ok(())
+}
+
+fn readback(
+    renderer: &mut SceneRenderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    camera: Mat4,
+    instance: Instance,
+) -> Result<Vec<u8>, Box<dyn Error>> {
     let mut encoder = device.create_command_encoder(&Default::default());
-    renderer.render(&device, &queue, &mut encoder, camera, &[cube()], true)?;
+    renderer.render(device, queue, &mut encoder, camera, &[instance], true)?;
     let output = renderer.view().texture();
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Viewport readback"),
@@ -106,18 +257,5 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         timeout: Some(Duration::from_secs(10)),
     })?;
     rx.recv_timeout(Duration::from_secs(1))??;
-    let image = buffer.slice(..).get_mapped_range();
-    let pixels = image.as_chunks::<4>().0.iter();
-    assert!(pixels.clone().all(|pixel| pixel[3] == 255));
-    assert!(
-        pixels.clone().any(|pixel| pixel[0] > 180 && pixel[1] < 125),
-        "expected a sunlit orange face"
-    );
-    assert!(
-        pixels
-            .clone()
-            .any(|pixel| pixel[0] < 120 && pixel[1] > 225 && pixel[2] > 155),
-        "expected a mint selection edge"
-    );
-    Ok(())
+    Ok(buffer.slice(..).get_mapped_range().to_vec())
 }

@@ -319,7 +319,7 @@ impl Ray {
             }
         };
         match shape {
-            Shape::Cube => {
+            Shape::Cube | Shape::Mesh(_) => {
                 let (mut near, mut far) = (f64::NEG_INFINITY, f64::INFINITY);
                 for (p, v) in o.to_array().into_iter().zip(d.to_array()) {
                     if v == 0.0 {

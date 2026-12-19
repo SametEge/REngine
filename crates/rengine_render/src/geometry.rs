@@ -2,19 +2,12 @@
 
 use std::f32::consts::{PI, TAU};
 
-use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+pub(super) use rengine_assets::ModelVertex as Vertex;
 use rengine_core::Shape;
 use wgpu::util::DeviceExt;
 
 use crate::Mesh;
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub(super) struct Vertex {
-    position: [f32; 3],
-    normal: [f32; 3],
-}
 
 #[derive(Default)]
 struct Geometry {
@@ -27,6 +20,8 @@ impl Geometry {
         self.vertices.push(Vertex {
             position: position.to_array(),
             normal: normal.to_array(),
+            uv: [0.; 2],
+            color: [1.; 3],
         });
     }
 
@@ -107,6 +102,7 @@ impl Geometry {
             Shape::Cylinder => mesh.round(false),
             Shape::Cone => mesh.round(true),
             Shape::Plane => mesh.quad(Vec3::ZERO, z, x),
+            Shape::Mesh(_) => {} // Imported geometry bypasses the primitive builder.
         }
         mesh
     }
@@ -115,18 +111,22 @@ impl Geometry {
 impl Mesh {
     pub(super) fn upload(device: &wgpu::Device, shape: Shape) -> Self {
         let geometry = Geometry::build(shape);
+        Self::from_slices(device, &geometry.vertices, &geometry.indices)
+    }
+
+    pub(super) fn from_slices(device: &wgpu::Device, vertices: &[Vertex], indices: &[u32]) -> Self {
         Self {
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Primitive vertices"),
-                contents: bytemuck::cast_slice(&geometry.vertices),
+                label: Some("Mesh vertices"),
+                contents: bytemuck::cast_slice(vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             }),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Primitive indices"),
-                contents: bytemuck::cast_slice(&geometry.indices),
+                label: Some("Mesh indices"),
+                contents: bytemuck::cast_slice(indices),
                 usage: wgpu::BufferUsages::INDEX,
             }),
-            index_count: geometry.indices.len() as u32,
+            index_count: indices.len() as u32,
         }
     }
 }

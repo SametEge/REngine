@@ -67,8 +67,8 @@ impl Transform {
     }
 }
 
-/// Built-in geometry that requires no external asset transfer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A built-in mesh or a stable reference to an imported project asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
     /// Unit cube.
@@ -81,6 +81,48 @@ pub enum Shape {
     Cone,
     /// Horizontal plane.
     Plane,
+    /// Geometry in the local asset manifest, independent of its GPU handle.
+    Mesh(EntityUid),
+}
+
+/// Directional light in world coordinates. The color is linear RGB.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lighting {
+    /// Bearing from -Z towards +X.
+    pub azimuth_degrees: f32,
+    /// Angle above the horizon.
+    pub elevation_degrees: f32,
+    /// Incident illuminance in lux.
+    pub illuminance_lux: f32,
+    /// Linear RGB multiplier.
+    pub color: [f32; 3],
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            azimuth_degrees: 235.25682,
+            elevation_degrees: 52.96473,
+            illuminance_lux: 50_000.,
+            color: [1.; 3],
+        }
+    }
+}
+
+impl Lighting {
+    /// Check the complete sun descriptor, including finite color components.
+    pub fn validate(&self) -> Result<(), SceneError> {
+        if (0.0..360.).contains(&self.azimuth_degrees)
+            && (-90.0..=90.).contains(&self.elevation_degrees)
+            && (0.0..=150_000.).contains(&self.illuminance_lux)
+            && validate_color(self.color).is_ok()
+        {
+            Ok(())
+        } else {
+            Err(SceneError::InvalidLighting)
+        }
+    }
 }
 
 /// Portable fields for a primitive in the initial scene model.
@@ -127,6 +169,11 @@ pub enum SceneOp {
         /// Display-referred sRGB components.
         color: [f32; 3],
     },
+    /// Replace the project's directional light.
+    SetLighting {
+        /// Complete lighting descriptor.
+        lighting: Lighting,
+    },
     /// Remove an existing primitive.
     DeleteEntity {
         /// Target identity.
@@ -150,10 +197,16 @@ pub struct OpBatch {
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct ProjectSnapshot {
     revision: u64,
+    lighting: Lighting,
     entities: BTreeMap<EntityUid, SceneEntity>,
 }
 
 impl ProjectSnapshot {
+    /// Current sun settings.
+    pub fn lighting(&self) -> Lighting {
+        self.lighting
+    }
+
     /// Current committed revision. An empty project starts at zero.
     pub fn revision(&self) -> u64 {
         self.revision
@@ -166,6 +219,12 @@ impl ProjectSnapshot {
 
     /// Replay a batch locally. Authentication, byte limits and retries belong to the room.
     pub fn apply(&mut self, batch: &OpBatch) -> Result<(), SceneError> {
+        self.apply_recorded(batch).map(drop)
+    }
+
+    /// Commit once and return an ordered inverse for the touched fields.
+    /// A net no-op can produce an empty history entry.
+    pub fn apply_recorded(&mut self, batch: &OpBatch) -> Result<Vec<SceneOp>, SceneError> {
         if self.revision != batch.base_revision {
             return Err(SceneError::Conflict);
         }
@@ -178,8 +237,15 @@ impl ProjectSnapshot {
             .ok_or(SceneError::RevisionExhausted)?;
         // Only touched entries are copied. A staged deletion must hide the original.
         let mut staged = BTreeMap::new();
+        let mut lighting = self.lighting;
         for op in &batch.ops {
             match op {
+                SceneOp::SetLighting {
+                    lighting: replacement,
+                } => {
+                    replacement.validate()?;
+                    lighting = *replacement;
+                }
                 SceneOp::SpawnEntity { entity, data } => {
                     if staged.contains_key(entity) || self.entities.contains_key(entity) {
                         return Err(SceneError::DuplicateEntity);
@@ -217,15 +283,38 @@ impl ProjectSnapshot {
             }
         }
 
+        let mut inverse = Vec::new();
+        if lighting != self.lighting {
+            inverse.push(SceneOp::SetLighting {
+                lighting: self.lighting,
+            });
+            self.lighting = lighting;
+        }
         for (id, change) in staged {
             if let Some(data) = change {
+                if let Some(prior) = self.entities.get(&id) {
+                    if prior.transform != data.transform {
+                        inverse.push(SceneOp::UpdateTransform {
+                            entity: id,
+                            transform: prior.transform,
+                        });
+                    }
+                    if prior.color != data.color {
+                        inverse.push(SceneOp::SetMaterial {
+                            entity: id,
+                            color: prior.color,
+                        });
+                    }
+                } else {
+                    inverse.push(SceneOp::DeleteEntity { entity: id });
+                }
                 self.entities.insert(id, data);
-            } else {
-                self.entities.remove(&id);
+            } else if let Some(data) = self.entities.remove(&id) {
+                inverse.push(SceneOp::SpawnEntity { entity: id, data });
             }
         }
         self.revision = next;
-        Ok(())
+        Ok(inverse)
     }
 }
 
@@ -240,6 +329,9 @@ fn validate_color(color: [f32; 3]) -> Result<(), SceneError> {
 /// Errors that leave the committed project unchanged.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SceneError {
+    /// Sun settings violate the scene tool bounds.
+    #[error("invalid sun direction, intensity or color")]
+    InvalidLighting,
     /// Incorrect UUID version, variant or representation.
     #[error("expected a lowercase hyphenated UUID v4")]
     InvalidId,

@@ -11,12 +11,20 @@ struct Harness {
     panels: Panels,
     scene: ProjectSnapshot,
     playing: bool,
+    assistant: crate::AssistantView,
 }
 
 impl Harness {
     fn frame(&mut self, events: Vec<Event>) -> PanelOutput {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024., 680.))),
+            modifiers: events
+                .iter()
+                .find_map(|event| match event {
+                    Event::Key { modifiers, .. } => Some(*modifiers),
+                    _ => None,
+                })
+                .unwrap_or_default(),
             events,
             ..Default::default()
         };
@@ -24,6 +32,8 @@ impl Harness {
         let output = self.panels.show(
             &self.ctx,
             PanelModel {
+                assistant: &self.assistant,
+                history: [false; 2],
                 project: &self.scene,
                 selected: self.scene.entities().keys().next().copied(),
                 playing: self.playing,
@@ -45,6 +55,52 @@ impl Harness {
         self.frame(vec![Event::PointerMoved(pos), button(true)]);
         self.frame(vec![button(false)])
     }
+}
+
+#[test]
+fn paid_review_requires_an_explicit_decision_and_escape_discards_it() {
+    let mut app = Harness::default();
+    app.assistant.review = Some(crate::Review {
+        title: "Meshy will spend credits".into(),
+        detail: "Generate a tower".into(),
+        preview: false,
+        confirm: "Spend credits",
+    });
+    app.frame(vec![]);
+    app.frame(vec![]);
+    assert!(matches!(
+        app.panels.dialog,
+        Some(crate::panels::Dialog::Review)
+    ));
+    assert!(app.panels.take_request().is_none());
+    app.frame(vec![Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(matches!(
+        app.panels.take_request(),
+        Some(crate::Request::Cancel)
+    ));
+    assert!(app.panels.take_request().is_none());
+}
+
+#[test]
+fn shortcuts_affect_edit_history_only_outside_play() {
+    let mut app = Harness::default();
+    let undo = || Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    };
+    app.frame(vec![]);
+    assert_eq!(app.frame(vec![undo()]).actions, [Action::Undo]);
+    app.playing = true;
+    assert!(app.frame(vec![undo()]).actions.is_empty());
 }
 
 #[test]

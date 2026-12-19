@@ -5,10 +5,13 @@ struct Frame {
     sun_projection: mat4x4f,
     sun: vec3f,
     grid: f32,
+    radiance: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var shadows: texture_depth_2d;
 @group(1) @binding(1) var comparison: sampler_comparison;
+@group(2) @binding(0) var albedo: texture_2d<f32>;
+@group(2) @binding(1) var bilinear: sampler;
 
 struct Vertex {
     @location(0) position: vec3f,
@@ -18,6 +21,8 @@ struct Vertex {
     @location(4) z: vec4f,
     @location(5) origin: vec4f,
     @location(6) color_selection: vec4f,
+    @location(7) uv: vec2f,
+    @location(8) color: vec3f,
 }
 
 struct Surface {
@@ -25,6 +30,8 @@ struct Surface {
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
     @location(2) color_selection: vec4f,
+    @location(3) uv: vec2f,
+    @location(4) color: vec3f,
 }
 
 fn position(v: Vertex) -> vec4f {
@@ -47,7 +54,7 @@ fn mesh_vertex(v: Vertex) -> Surface {
         v.z.xyz / dot(v.z.xyz, v.z.xyz),
     );
     return Surface(frame.view_projection * point, point.xyz,
-                   normalize(normal_matrix * v.normal), v.color_selection);
+                   normalize(normal_matrix * v.normal), v.color_selection, v.uv, v.color);
 }
 
 fn sunlight(world: vec3f) -> f32 {
@@ -80,9 +87,9 @@ fn to_srgb(linear: vec3f) -> vec3f {
 @fragment
 fn mesh_fragment(v: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let n = normalize(select(-v.normal, v.normal, front));
-    let base = to_linear(v.color_selection.rgb);
+    let base = to_linear(v.color_selection.rgb) * v.color * textureSample(albedo, bilinear, v.uv).rgb;
     let sky = mix(vec3f(0.24, 0.20, 0.19), vec3f(0.42, 0.50, 0.65), n.y * 0.5 + 0.5);
-    let key = vec3f(1.00, 0.88, 0.71) * max(dot(n, frame.sun), 0.0) * sunlight(v.position);
+    let key = frame.radiance.rgb * max(dot(n, frame.sun), 0.0) * sunlight(v.position);
     let bounce = vec3f(0.07, 0.10, 0.14) * max(dot(n, vec3f(0.85, 0.2, -0.48)), 0.0);
     let lit = base * (key + sky + bounce);
     // The alpha channel stores a coverage mask until the final composition pass.
@@ -133,6 +140,6 @@ fn sky_fragment(v: SkyVertex) -> @location(0) vec4f {
         return vec4f(bg, 0.0);
     }
     let surface = bg + frame.grid * fade * (grid + axis_color);
-    let shade = mix(0.71, 1.0, sunlight(world));
+    let shade = mix(1.0, mix(0.71, 1.0, sunlight(world)), frame.radiance.a);
     return vec4f(surface * shade, 0.0);
 }

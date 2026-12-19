@@ -58,21 +58,21 @@ pub(crate) fn show(ui: &mut Ui, model: &PanelModel<'_>, out: &mut Vec<Action>) {
             );
             line(ui.painter(), item, item.bottom());
 
-            if model.playing {
+            if model.read_only() {
                 let r = row(ui, 30.);
                 label(
                     ui.painter(),
                     r.left_center() + vec2(15., 0.),
-                    "Authored values  /  Read only",
+                    "Read only",
                     12.,
                     MINT,
                 );
             }
-            ui.add_enabled_ui(!model.playing, |ui| {
+            ui.add_enabled_ui(!model.read_only(), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.;
                 fields(ui, id, entity, out);
             });
-            if !model.playing {
+            if !model.read_only() {
                 let r = row(ui, 60.).shrink2(vec2(15., 0.));
                 let b = Rect::from_center_size(r.center(), vec2(r.width(), 30.));
                 let response = click(ui, b, "remove");

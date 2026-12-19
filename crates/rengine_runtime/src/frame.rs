@@ -149,6 +149,7 @@ impl Frame {
         panels: &mut Panels,
         dt: Duration,
     ) -> egui::FullOutput {
+        session.poll_studio();
         let raw = self.ui.input.take_egui_input(window);
         let context = self.ui.input.egui_ctx().clone();
         let mut size = egui::Vec2::splat(1.);
@@ -160,8 +161,10 @@ impl Frame {
             let panel = panels.show(
                 ctx,
                 PanelModel {
-                    project: &session.project,
-                    selected: session.selected,
+                    project: session.visible_scene(),
+                    selected: session.visible_selection(),
+                    assistant: &session.studio.view,
+                    history: session.history.available(),
                     playing,
                     texture: self.texture,
                     grid: session.grid,
@@ -177,7 +180,7 @@ impl Frame {
                 &panel.viewport,
                 &session.project,
                 session.selected,
-                playing,
+                playing || session.studio.preview().is_some(),
                 dt.as_secs_f32(),
             );
             actions.extend(interaction.actions);
@@ -203,6 +206,9 @@ impl Frame {
                 });
             }
         });
+        if let Some(request) = panels.take_request() {
+            session.request(request);
+        }
         for action in actions {
             if let Err(error) = session.action(action) {
                 session.message = Some(error.to_string());
@@ -276,6 +282,10 @@ impl Frame {
                 label: Some("Editor frame"),
             });
         let aspect = self.target[0] as f32 / self.target[1] as f32;
+        gpu.renderer
+            .set_lighting(session.visible_scene().lighting());
+        gpu.renderer
+            .sync_models(&gpu.device, &gpu.queue, &session.studio.models)?;
         gpu.renderer.render(
             &gpu.device,
             &gpu.queue,

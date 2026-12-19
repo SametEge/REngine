@@ -1,5 +1,6 @@
 //! Editor presentation state. GPU texture IDs and selections are local to this view.
 
+mod assistant;
 mod controls;
 mod inspector;
 mod panels;
@@ -7,6 +8,7 @@ mod project;
 #[cfg(test)]
 mod tests;
 
+pub use assistant::{AssistantView, Request, Review};
 pub use egui;
 pub use egui_wgpu;
 pub use egui_winit;
