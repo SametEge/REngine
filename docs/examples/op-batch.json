@@ -1,0 +1,28 @@
+{
+  "batch_id": "8ac8b047-e80e-478e-9d64-a9115a0d05ff",
+  "base_revision": 0,
+  "ops": [
+    {
+      "op": "spawn_entity",
+      "entity": "91d957aa-eaac-43a9-85b4-1bffa6df90ad",
+      "data": {
+        "name": "Gate placeholder",
+        "shape": "cube",
+        "transform": {
+          "translation": [0, 1, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 2, 1]
+        }
+      }
+    },
+    {
+      "op": "update_transform",
+      "entity": "91d957aa-eaac-43a9-85b4-1bffa6df90ad",
+      "transform": {
+        "translation": [0, 1, -5],
+        "rotation": [0, 0, 0, 1],
+        "scale": [1, 2, 1]
+      }
+    }
+  ]
+}

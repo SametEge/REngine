@@ -1,0 +1,11 @@
+# Use the linker bundled with the Rust MSVC toolchain.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+rustflags = ["-C", "linker-flavor=lld-link"]
+
+# Keep source line information for local code and reduce linker input for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

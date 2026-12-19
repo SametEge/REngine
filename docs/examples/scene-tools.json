@@ -1,0 +1,65 @@
+{
+  "calls": [
+    {
+      "tool": "delete_entity",
+      "arguments": { "entity": "91d957aa-eaac-43a9-85b4-1bffa6df90ad" }
+    },
+    {
+      "tool": "spawn_entity",
+      "arguments": {
+        "alias": "@gate",
+        "name": "North Gate",
+        "shape": "cube",
+        "transform": {
+          "translation": [0, 1.5, -5],
+          "rotation": [0, 0, 0, 1],
+          "scale": [4, 3, 0.5]
+        }
+      }
+    },
+    {
+      "tool": "update_transform",
+      "arguments": {
+        "entity": "@gate",
+        "transform": {
+          "translation": [0, 2, -5],
+          "rotation": [0, 0, 0, 1],
+          "scale": [4, 4, 0.5]
+        }
+      }
+    },
+    {
+      "tool": "set_material",
+      "arguments": { "entity": "@gate", "base_color": [0.28, 0.12, 0.04] }
+    },
+    {
+      "tool": "set_lighting",
+      "arguments": {
+        "azimuth_degrees": 275,
+        "elevation_degrees": 12,
+        "illuminance_lux": 6500,
+        "color": [1, 0.51, 0.24]
+      }
+    },
+    {
+      "tool": "attach_physics",
+      "arguments": { "entity": "@gate", "body": "kinematic", "collider": "cuboid" }
+    },
+    {
+      "tool": "add_trigger_rule",
+      "arguments": {
+        "entity": "@gate",
+        "trigger": { "kind": "key_pressed", "key": "E" },
+        "condition": { "kind": "player_within", "radius_meters": 3 },
+        "action": { "kind": "move_to", "position": [0, 6, -5] }
+      }
+    },
+    {
+      "tool": "edit_project_file",
+      "arguments": {
+        "path": "notes/north-gate.txt",
+        "content": "Approach the north gate and press E to raise it."
+      }
+    }
+  ]
+}

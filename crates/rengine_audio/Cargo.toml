@@ -1,0 +1,15 @@
+[package]
+name = "rengine_audio"
+description = "Playback resources and audio commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rengine_assets.workspace = true
+kira.workspace = true

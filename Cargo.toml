@@ -1,0 +1,52 @@
+[workspace]
+members = ["crates/rengine_*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/SametEge/REngine"
+publish = false
+
+[workspace.dependencies]
+rengine_core = { path = "crates/rengine_core" }
+rengine_assets = { path = "crates/rengine_assets" }
+rengine_ecs = { path = "crates/rengine_ecs" }
+rengine_render = { path = "crates/rengine_render" }
+rengine_ui = { path = "crates/rengine_ui" }
+rengine_audio = { path = "crates/rengine_audio" }
+rengine_physics = { path = "crates/rengine_physics" }
+rengine_ai = { path = "crates/rengine_ai" }
+rengine_collab = { path = "crates/rengine_collab" }
+rengine_runtime = { path = "crates/rengine_runtime" }
+
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded"] }
+crossbeam-queue = "0.3"
+egui = "0.33.3"
+egui-wgpu = { version = "0.33.3", default-features = false }
+egui-winit = { version = "0.33.3", default-features = false, features = ["x11", "wayland"] }
+jsonschema = { version = "0.66", default-features = false }
+keyring = "4.2"
+kira = { version = "0.12.6", default-features = false, features = ["cpal", "wav", "pcm"] }
+rapier3d = "0.36.1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slotmap = "1.1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+wgpu = "27.0.1"
+winit = "0.30.13"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"

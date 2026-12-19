@@ -1,0 +1,9 @@
+{
+  "participant": "730813fd-826d-4b0a-9e44-85366ce417b1",
+  "sequence": 82,
+  "camera_position": [0, 2, 4],
+  "camera_rotation": [0, 0, 0, 1],
+  "cursor": [0, 1, -5],
+  "selected": "91d957aa-eaac-43a9-85b4-1bffa6df90ad",
+  "ai_region": { "min": [-3, 0, -6], "max": [3, 6, -4] }
+}

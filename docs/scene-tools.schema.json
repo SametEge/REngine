@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "REngine scene tool proposal v1",
+  "description": "The editor validates and resolves the entire ordered proposal before submitting one batch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["calls"],
+  "properties": {
+    "calls": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tool", "arguments"],
+        "properties": {
+          "tool": { "type": "string" },
+          "arguments": { "type": "object" }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "tool": { "const": "spawn_entity" },
+              "arguments": { "$ref": "#/$defs/spawn_entity" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "update_transform" },
+              "arguments": { "$ref": "#/$defs/update_transform" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "set_material" },
+              "arguments": { "$ref": "#/$defs/set_material" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "set_lighting" },
+              "arguments": { "$ref": "#/$defs/set_lighting" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "attach_physics" },
+              "arguments": { "$ref": "#/$defs/attach_physics" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "add_trigger_rule" },
+              "arguments": { "$ref": "#/$defs/add_trigger_rule" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "edit_project_file" },
+              "arguments": { "$ref": "#/$defs/edit_project_file" }
+            }
+          },
+          {
+            "properties": {
+              "tool": { "const": "delete_entity" },
+              "arguments": { "$ref": "#/$defs/delete_entity" }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "alias": {
+      "type": "string",
+      "pattern": "^@[a-z][a-z0-9_]{0,31}$",
+      "not": { "pattern": "[\\r\\n]" }
+    },
+    "entity": {
+      "description": "An existing entity UUID or a unique alias from an earlier spawn in this proposal.",
+      "oneOf": [
+        { "$ref": "#/$defs/alias" },
+        {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      ]
+    },
+    "position": {
+      "description": "World position in meters along X, Y and Z. Y points up.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number", "minimum": -100000, "maximum": 100000 }
+    },
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["translation", "rotation", "scale"],
+      "properties": {
+        "translation": { "$ref": "#/$defs/position" },
+        "rotation": {
+          "description": "Unit quaternion in XYZW order. The editor checks its norm.",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number", "minimum": -1, "maximum": 1 }
+        },
+        "scale": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number", "minimum": 0.001, "maximum": 1000 }
+        }
+      }
+    },
+    "color": {
+      "description": "Linear RGB components.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number", "minimum": 0, "maximum": 1 }
+    },
+    "spawn_entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alias", "name", "shape", "transform"],
+      "properties": {
+        "alias": { "$ref": "#/$defs/alias" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S",
+          "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+        },
+        "shape": { "enum": ["cube", "sphere", "cylinder", "plane"] },
+        "transform": { "$ref": "#/$defs/transform" }
+      }
+    },
+    "update_transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity", "transform"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/entity" },
+        "transform": { "$ref": "#/$defs/transform" }
+      }
+    },
+    "set_material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity", "base_color"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/entity" },
+        "base_color": { "$ref": "#/$defs/color" }
+      }
+    },
+    "set_lighting": {
+      "description": "Position the directional light by its bearing from -Z toward +X and its angle above the horizon.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["azimuth_degrees", "elevation_degrees", "illuminance_lux", "color"],
+      "properties": {
+        "azimuth_degrees": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+        "elevation_degrees": { "type": "number", "minimum": -90, "maximum": 90 },
+        "illuminance_lux": { "type": "number", "minimum": 0, "maximum": 150000 },
+        "color": { "$ref": "#/$defs/color" }
+      }
+    },
+    "attach_physics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity", "body", "collider"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/entity" },
+        "body": { "enum": ["fixed", "dynamic", "kinematic"] },
+        "collider": { "enum": ["cuboid", "ball", "capsule"] }
+      }
+    },
+    "add_trigger_rule": {
+      "description": "Evaluate the condition on the trigger edge and apply the action to the same entity.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity", "trigger", "condition", "action"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/entity" },
+        "trigger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "key"],
+          "properties": {
+            "kind": { "const": "key_pressed" },
+            "key": { "enum": ["E", "F", "Space"] }
+          }
+        },
+        "condition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "radius_meters"],
+          "properties": {
+            "kind": { "const": "player_within" },
+            "radius_meters": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 }
+          }
+        },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "position"],
+          "properties": {
+            "kind": { "const": "move_to" },
+            "position": { "$ref": "#/$defs/position" }
+          }
+        }
+      }
+    },
+    "edit_project_file": {
+      "description": "Replace a plain text note in the virtual project. The key never resolves to a host filesystem path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "content"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^notes/[a-z][a-z0-9_-]{0,47}\\.txt$",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 4096,
+          "not": { "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]" }
+        }
+      }
+    },
+    "delete_entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/entity" }
+      }
+    }
+  }
+}

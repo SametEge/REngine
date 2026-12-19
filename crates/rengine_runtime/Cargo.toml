@@ -1,0 +1,23 @@
+[package]
+name = "rengine_runtime"
+description = "Desktop lifecycle and engine composition"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rengine_core.workspace = true
+rengine_assets.workspace = true
+rengine_ecs.workspace = true
+rengine_render.workspace = true
+rengine_ui.workspace = true
+rengine_physics.workspace = true
+rengine_audio.workspace = true
+rengine_ai.workspace = true
+rengine_collab.workspace = true
+winit.workspace = true

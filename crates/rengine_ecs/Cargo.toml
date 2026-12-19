@@ -1,0 +1,15 @@
+[package]
+name = "rengine_ecs"
+description = "Fixed-step simulation on standalone Bevy ECS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true
+thiserror.workspace = true
