@@ -1,0 +1,738 @@
+//! Presentation preferences for a synchronous editor pass. Project names, model
+//! identifiers, generated text and the tool protocol stay in their original form.
+
+use std::{borrow::Cow, cell::Cell};
+
+#[derive(Clone, Copy)]
+struct Display {
+    turkish: bool,
+    high_contrast: bool,
+}
+
+thread_local! {
+    static DISPLAY: Cell<Display> = const { Cell::new(Display { turkish: false, high_contrast: false }) };
+}
+
+/// Keep nested and sequential editor windows independent, including early exits.
+pub(crate) fn with_display<R>(turkish: bool, high_contrast: bool, draw: impl FnOnce() -> R) -> R {
+    struct Restore(Display);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DISPLAY.set(self.0);
+        }
+    }
+    let _restore = Restore(DISPLAY.replace(Display {
+        turkish,
+        high_contrast,
+    }));
+    draw()
+}
+
+pub(crate) fn high_contrast() -> bool {
+    DISPLAY.get().high_contrast
+}
+
+pub(crate) fn tr<'a>(english: &'a str, turkish: &'a str) -> &'a str {
+    if DISPLAY.get().turkish {
+        turkish
+    } else {
+        english
+    }
+}
+
+/// Text for places outside the panels, such as the window title or a drop target.
+pub fn localize(text: &str, turkish: bool) -> Cow<'_, str> {
+    with_display(turkish, high_contrast(), || feedback(text))
+}
+
+pub(crate) fn blender_shape(shape: &str) -> &str {
+    tr(
+        shape,
+        match shape {
+            "selected" => "seçili",
+            "torus" => "halka",
+            "monkey" => "maymun",
+            "cone" => "koni",
+            "cylinder" => "silindir",
+            "sphere" => "küre",
+            "cube" => "küp",
+            "crate" => "sandık",
+            "barrel" => "varil",
+            _ => shape,
+        },
+    )
+}
+
+/// Translate editor-owned labels only. Unknown statuses (including third-party
+/// diagnostics) remain verbatim, without changing saved conversations or prompts.
+pub(crate) fn status(text: &str) -> &str {
+    if !DISPLAY.get().turkish {
+        return text;
+    }
+    match text {
+        "Model unavailable. Open Models on this profile and choose another model." => {
+            "Model kullanılamıyor. Profilde Modeller düğmesini açın ve başka bir model seçin."
+        }
+        "Loading models…" => "Modeller yükleniyor…",
+        "Choose a model, then test and save." => "Bir model seçin, ardından test edip kaydedin.",
+        "Install or update Codex CLI and restart REngine." => {
+            "Codex CLI kurun veya güncelleyin ve REngine’i yeniden açın."
+        }
+        "ChatGPT sign-in failed or expired. Sign in again with Codex." => {
+            "ChatGPT oturumu açılamadı veya süresi doldu. Codex ile yeniden giriş yapın."
+        }
+        "Finish signing in in your browser…" => "Tarayıcıda oturum açmayı tamamlayın…",
+        "You" => "Siz",
+        "Project default" => "Proje varsayılanı",
+        "Conversation override" => "Bu sohbete özel seçim",
+        "Nothing sent. Draft restored." => "İleti gönderilmedi. Taslak geri yüklendi.",
+        "Context defaults adjusted for the configured window." => {
+            "Bağlam ayarları model sınırına uyarlandı."
+        }
+        "Settings storage unavailable." => "Yerel ayarlara erişilemiyor.",
+        "Could not save local settings. Check file permissions." => {
+            "Ayarlar kaydedilemedi. Dosya izinlerini kontrol edin."
+        }
+        "You · Scene" => "Siz · Sahne",
+        "Preview" => "Önizleme",
+        "Review" => "İnceleme",
+        "Request failed" => "İstek başarısız",
+        "Stopped" => "Durduruldu",
+        "Dismissed" => "İptal edildi",
+        "Approved once" => "Bir defalık onay verildi",
+        "Applied to scene" => "Sahneye uygulandı",
+        "No scene changes applied." => "Sahne değişmedi.",
+        "Character checkpoint" => "Karakter kayıt noktası",
+        "Context" => "Bağlam",
+        "Apply" => "Uygula",
+        "One proposed change" => "Bir değişiklik önerisi",
+        "Meshy will spend credits" => "Meshy kredi harcayacak",
+        "Meshy download" => "Meshy’den indir",
+        "Spend credits" => "Kredi harca",
+        "Download GLB" => "GLB indir",
+        "Local Blender workspace" => "Yerel Blender çalışma alanı",
+        "Run Blender" => "Blender’ı çalıştır",
+        "Preview copy" => "Kopyayı önizle",
+        "The scene changed while the model was being prepared" => {
+            "Model hazırlanırken sahne değişti"
+        }
+        "Preview this local copy against the latest scene? This uses no additional credits or downloads." => {
+            "Bu yerel kopyayı güncel sahnede önizlemek ister misiniz? Ek kredi veya indirme hakkı kullanılmaz."
+        }
+        "Texture the last completed Meshy preview? This starts a separate paid task." => {
+            "Son tamamlanan Meshy önizlemesine doku eklensin mi? Bu işlem ayrı ücretlendirilir."
+        }
+        "1/5 · Generate humanoid" => "1/5 · İnsansı karakter oluştur",
+        "2/5 · Texture character" => "2/5 · Karaktere doku ekle",
+        "3/5 · Rig biped with Meshy" => "3/5 · Meshy ile iki ayaklı iskelet oluştur",
+        "4/5 · Download textured GLB for local auto-rig" => {
+            "4/5 · Yerel iskelet için dokulu GLB’yi indir"
+        }
+        "4/5 · Download rigged GLB" => "4/5 · İskeletli GLB’yi indir",
+        "5/5 · Validate skin and retarget locomotion" => {
+            "5/5 · İskelet bağlantılarını doğrula ve hareketleri uyarla"
+        }
+        "5/5 · Preview saved player" => "5/5 · Kayıtlı oyuncuyu önizle",
+        "Player ready. Play · WASD / arrows to walk, Shift to run, Space to jump." => {
+            "Oyuncu hazır. Oynat’a basın. WASD veya ok tuşlarıyla yürüyün, Shift ile koşun ve Boşluk ile zıplayın."
+        }
+        "Player applied. Could not update the local checkpoint." => {
+            "Oyuncu sahneye eklendi. Yerel kayıt noktası güncellenemedi."
+        }
+        "Waiting for a response…" => "Yanıt bekleniyor…",
+        "Response stopped. Edit or retry your message." => {
+            "Yanıt durduruldu. Mesajı düzenleyin veya yeniden deneyin."
+        }
+        "Stopped tracking. Meshy may still charge credits or count a download. See Meshy setup." => {
+            "Takip durduruldu. Meshy kredi veya indirme hakkı kullanabilir. Meshy ayarlarına bakın."
+        }
+        "Dismissed. No changes applied to the scene." => "İptal edildi. Sahne değiştirilmedi.",
+        "Applied one edit. Undo with Ctrl+Z." => "Bir düzenleme uygulandı. Ctrl+Z ile geri alın.",
+        "Testing account and saving locally…" => "Hesap test edilip cihaza kaydediliyor…",
+        "Checking saved account…" => "Kayıtlı hesap denetleniyor…",
+        "Removing local account…" => "Yerel hesap kaldırılıyor…",
+        "Checking model access…" => "Modele erişim denetleniyor…",
+        "You selected this profile. Access verified." => "Bu profili seçtiniz. Erişim doğrulandı.",
+        "Approve REngine in your browser to connect Meshy…" => {
+            "Meshy’ye bağlanmak için tarayıcınızda REngine’e izin verin…"
+        }
+        "Checking Meshy balance…" => "Meshy bakiyesi kontrol ediliyor…",
+        "Disconnecting Meshy…" => "Meshy bağlantısı kesiliyor…",
+        "Loading Meshy models…" => "Meshy modelleri yükleniyor…",
+        "Checking Meshy task…" => "Meshy görevi kontrol ediliyor…",
+        "Checking Blender…" => "Blender denetleniyor…",
+        "Building a copy in a private Blender workspace…" => {
+            "Özel Blender çalışma alanında bir kopya oluşturuluyor…"
+        }
+        "Submitting approved request to Meshy…" => "Onaylanan istek Meshy’ye gönderiliyor…",
+        "Downloading and validating Meshy model…" => "Meshy modeli indirilip doğrulanıyor…",
+        "Connected to Meshy. Balance verified." => "Meshy’ye bağlanıldı. Bakiye doğrulandı.",
+        "Meshy disconnected." => "Meshy bağlantısı kesildi.",
+        "Meshy accepted the request. Tracking progress…" => {
+            "Meshy isteği kabul etti. İlerleme izleniyor…"
+        }
+        "Meshy model ready. Open Skills › Meshy to download or refine." => {
+            "Meshy modeli hazır. İndirmek veya iyileştirmek için Beceriler › Meshy’yi açın."
+        }
+        "Meshy reported a failed or canceled task." => {
+            "Meshy görevi başarısız oldu veya iptal edildi."
+        }
+        "Queued" => "Sırada",
+        "Generating" => "Oluşturuluyor",
+        "Local Blender installation verified." => "Yerel Blender kurulumu doğrulandı.",
+        "The local worker is unavailable." => "Yerel işlem başlatılamıyor.",
+        "No staged action is available." => "Bekleyen işlem yok.",
+        "Cannot read or save the local character job. Check the character storage directory." => {
+            "Yerel karakter görevi okunamadı veya kaydedilemedi. Karakterlerin kayıt klasörünü kontrol edin."
+        }
+        "Select a supported solid object first." => "Önce desteklenen bir katı nesne seçin.",
+        "The scene changed during this request. Review the scene and try again." => {
+            "İstek sırasında sahne değişti. Sahneyi inceleyip tekrar deneyin."
+        }
+        "Meshy prompts must be between 1 and 600 characters." => {
+            "Meshy istemi 1 ile 600 karakter arasında olmalıdır."
+        }
+        "Character step failed. Resume in AI Account › Meshy, or choose Local rig after texturing." => {
+            "Karakter işlemi başarısız oldu. YZ hesabı › Meshy’den devam edin veya doku ekledikten sonra Yerel iskelet’i seçin."
+        }
+        "No clear ground for a player. Clear some space and resume the saved character." => {
+            "Oyuncu için boş zemin bulunamadı. Yer açıp kayıtlı karakterden devam edin."
+        }
+        "That player is already in the scene. Use Redo to restore an undone player." => {
+            "Bu oyuncu zaten sahnede. Geri alınan oyuncuyu Yinele ile geri getirin."
+        }
+        "Check the model, API base URL and key. Remote servers require HTTPS." => {
+            "Modeli, API temel adresini ve anahtarını kontrol edin. Uzak sunucular HTTPS gerektirir."
+        }
+        "Connect this provider under AI Account first." => {
+            "Önce YZ hesabı menüsünden bu sağlayıcıya bağlanın."
+        }
+        "Could not access the operating system credential store." => {
+            "İşletim sisteminin kimlik bilgileri deposuna erişilemedi."
+        }
+        "Access denied. Check your API key and model permissions." => {
+            "Erişim reddedildi. API anahtarınızı ve model izinlerini kontrol edin."
+        }
+        "Model unavailable. Check the model ID and API base URL." => {
+            "Model kullanılamıyor. Model kimliğini ve API temel adresini kontrol edin."
+        }
+        "Provider quota or rate limit reached. Check your account and retry later." => {
+            "Sağlayıcının kota veya istek sınırına ulaşıldı. Hesabınızı kontrol edip daha sonra tekrar deneyin."
+        }
+        "Request failed. Check the connection and provider tool support." => {
+            "İstek başarısız oldu. Bağlantınızı ve sağlayıcının araç desteğini kontrol edin."
+        }
+        "Context full. Shorten the draft, detach the scene or start another chat. Nothing sent." => {
+            "Bağlam dolu. Taslağı kısaltın, sahneyi eklerden çıkarın veya yeni sohbet başlatın. Hiçbir şey gönderilmedi."
+        }
+        "Enter a request of 1 to 4096 characters." => {
+            "1 ile 4096 karakter arasında bir istek yazın."
+        }
+        "Invalid or incomplete tool calls. Try a smaller edit or another tool-capable model." => {
+            "Araç çağrıları geçersiz veya eksik. Daha küçük bir değişiklik veya araç destekli başka bir model deneyin."
+        }
+        "Sign in to Meshy to continue." => "Devam etmek için Meshy’de oturum açın.",
+        "Could not open Meshy sign-in on this computer." => {
+            "Meshy oturum açma sayfası bu cihazda açılamadı."
+        }
+        "Meshy sign-in timed out. Please try again." => {
+            "Meshy oturum açma süresi doldu. Yeniden deneyin."
+        }
+        "Meshy did not authorize this connection." => "Meshy bu bağlantıya izin vermedi.",
+        "Disconnected locally. Revoke REngine in Meshy Authorized Apps." => {
+            "Yerel bağlantı kesildi. Meshy’de Authorized Apps bölümünden REngine’in iznini kaldırın."
+        }
+        "Meshy is unreachable. Check your connection and try again." => {
+            "Meshy’ye ulaşılamıyor. Bağlantınızı kontrol edip yeniden deneyin."
+        }
+        "Meshy is busy. Wait before retrying." => "Meshy meşgul. Yeniden denemeden önce bekleyin.",
+        "Invalid Meshy prompt or model selection." => "Meshy istemi veya model seçimi geçersiz.",
+        "Meshy declined the request. Check your plan, credits and download allowance." => {
+            "Meshy isteği reddetti. Planınızı, kredilerinizi ve indirme kotanızı kontrol edin."
+        }
+        "Could not verify the Meshy response." => "Meshy yanıtı doğrulanamadı.",
+        "Expected a Meshy GLB file up to 64 MiB." => {
+            "En fazla 64 MiB boyutunda bir Meshy GLB dosyası bekleniyor."
+        }
+        "The four latest entries stay intact. No older turns to compact." => {
+            "Son dört kayıt korunur. Sıkıştırılacak eski ileti yok."
+        }
+        "No smaller safe summary. Keep chatting or start another conversation. History unchanged." => {
+            "Kayıpsız daha kısa bir özet üretilemedi. Sohbete devam edin veya yeni bir sohbet başlatın. Geçmiş değişmedi."
+        }
+        "Summary and transcript disagree. Open a new conversation. Nothing sent." => {
+            "Özetle sohbet geçmişi uyuşmuyor. Yeni bir sohbet açın. Hiçbir şey gönderilmedi."
+        }
+        "Threshold would consume the reply buffer. Check Context for the valid range." => {
+            "Eşik, yanıt için ayrılan alanı aşar. Geçerli aralığı Bağlam menüsünde kontrol edin."
+        }
+        "Use /compact or /autocompact [on|off|1-99%]. Commands run locally." => {
+            "/compact veya /autocompact [on|off|1-99%] kullanın. Komutlar cihazda çalışır."
+        }
+        _ => editor_status(text).unwrap_or(text),
+    }
+}
+
+/// Feedback from the scene, the asset library and project files.
+fn editor_status(text: &str) -> Option<&'static str> {
+    Some(match text {
+        // History and Play
+        "History" => "Geçmiş",
+        "Edit undone." => "Düzenleme geri alındı.",
+        "Edit restored." => "Düzenleme yinelendi.",
+        "Finish or dismiss the current request before Play." => {
+            "Oynatmadan önce süren isteği tamamlayın veya iptal edin."
+        }
+        "Could not capture the mouse. Fly is off." => "Fare yakalanamadı. Uçuş kapatıldı.",
+        "Could not open the audio output, or too many clips are playing." => {
+            "Ses çıkışı açılamadı veya çok fazla klip çalıyor."
+        }
+        "All coin positions on this course are taken." => "Parkurda boş altın yuvası kalmadı.",
+        // Drop targets
+        "Add to the project" => "Projeye ekle",
+        "Attach to chat · Nothing is sent" => "Sohbete ekle · Dosya gönderilmez",
+        "Place here" => "Buraya yerleştir",
+        "Drop a texture or sound onto an object." => {
+            "Dokuyu veya sesi bir nesnenin üzerine bırakın."
+        }
+        "Stop Play before adding files." => "Dosya eklemek için önce oyunu durdurun.",
+        "Close the open window before adding files." => {
+            "Dosya eklemek için önce açık pencereyi kapatın."
+        }
+        "Finish or dismiss the current request before adding files." => {
+            "Dosya eklemeden önce süren isteği tamamlayın veya iptal edin."
+        }
+        "Drop files on the scene, Project Files or the chat." => {
+            "Dosyayı sahneye, Proje dosyaları’na veya sohbete bırakın."
+        }
+        "Drop one file here. Project Files accepts several at once." => {
+            "Buraya tek dosya bırakın. Proje dosyaları birden çok dosyayı kabul eder."
+        }
+        "Open a project first, then drop the file into it." => {
+            "Önce bir proje açın, ardından dosyayı içine bırakın."
+        }
+        "Drop the files inside the folder instead of the folder." => {
+            "Klasörü değil, içindeki dosyaları bırakın."
+        }
+        "Drop up to 32 files at a time." => "Tek seferde en fazla 32 dosya bırakın.",
+        // Asset library
+        "3D · Texture · Sound" => "3B · Doku · Ses",
+        "Choose a GLB, glTF with embedded data, PNG, JPEG or PCM WAV file. Export other models from Blender as glTF Binary (.glb)." => {
+            "GLB, gömülü glTF, PNG, JPEG veya PCM WAV seçin. Diğer modelleri Blender ile glTF Binary (.glb) olarak dışa aktarın."
+        }
+        "The file is damaged or refers to other files. Embed textures and buffers, then export it as GLB." => {
+            "Dosya bozuk veya bağlantılı kaynak içeriyor. Doku ve verileri gömerek GLB olarak dışa aktarın."
+        }
+        "Import limit reached (64 MiB per file, 256 MiB in total, 32 assets, 4096 px)." => {
+            "Kaynak sınırı aşıldı (64 MiB/dosya, 256 MiB toplam, 32 varlık, 4096 px)."
+        }
+        "Use a 16-bit PCM WAV file." => "16 bit PCM WAV kullanın.",
+        "Use a 16-bit PCM WAV file with 8–192 kHz and up to 16 MiB." => {
+            "8–192 kHz, en fazla 16 MiB, 16 bit PCM WAV kullanın."
+        }
+        "Could not decode the WAV file." => "WAV çözülemedi.",
+        "The image is damaged or larger than 4096 pixels." => {
+            "Doku bozuk veya 4096 piksel sınırını aşıyor."
+        }
+        "An asset changed on disk. It was not overwritten." => {
+            "Bir kaynak diskte değişmiş. Üzerine yazılmadı."
+        }
+        "An import is still running." => "Bir aktarım hâlâ sürüyor.",
+        "Import canceled." => "Aktarım iptal edildi.",
+        "The scene changed during the import. Drop the file again." => {
+            "Aktarım sırasında sahne değişti. Dosyayı yeniden bırakın."
+        }
+        "Import stopped. Try again in edit mode." => {
+            "Aktarım durduruldu. Düzenleme modunda yeniden deneyin."
+        }
+        "Choose a file of the same type." => "Aynı türde bir dosya seçin.",
+        "The file name is too long." => "Dosya adı çok uzun.",
+        "The object is locked." => "Nesne kilitli.",
+        "This model is missing. Import it again." => "Bu model eksik. Yeniden içe aktarın.",
+        "Halve the scale" => "Ölçeği yarıya indir",
+        "Select an object that uses the attached model." => "Ekli modeli kullanan bir nesne seçin.",
+        "Write “place it”, “shrink it” or “apply texture”. The file stays on this computer." => {
+            "“Yere koy”, “küçült” veya “doku uygula” yazın. Dosya bu bilgisayarda kalır."
+        }
+        // Projects
+        "Project saved." => "Proje kaydedildi.",
+        "Could not write the file. Check the location, free space and permissions." => {
+            "Dosya yazılamadı. Konumu, boş alanı ve yazma iznini kontrol edin."
+        }
+        "The scene is damaged or not supported by this version. The file was not changed." => {
+            "Sahne geçersiz veya bu sürümde desteklenmiyor. Dosya değiştirilmedi."
+        }
+        "Could not find the folder or scene.json. Choose the new location." => {
+            "Klasör veya scene.json bulunamadı. Yeni konumu seçin."
+        }
+        "Could not read the list of recent projects. Open projects from their folders." => {
+            "Son projeler listesi okunamadı. Projeleri klasörlerinden açabilirsiniz."
+        }
+        "Project opened. Could not save the list of recent projects." => {
+            "Proje açıldı, son projeler listesi kaydedilemedi."
+        }
+        "Could not add Pine Ridge. Existing files were kept." => {
+            "Pine Ridge eklenemedi. Mevcut dosyalar korundu."
+        }
+        "Enter a project name of 1–48 characters without path characters." => {
+            "1–48 karakterlik bir proje adı girin. Dosya yolu işaretlerini kullanmayın."
+        }
+        "Choose a full folder path for the project." => "Proje için tam bir klasör yolu seçin.",
+        "A folder with this name already exists. Choose another name." => {
+            "Bu adla bir klasör zaten var. Başka bir ad seçin."
+        }
+        "Choose the full path of the project folder." => "Proje klasörünün tam yolunu seçin.",
+        "This folder belongs to another project. Choose the correct location." => {
+            "Seçilen klasör başka bir projeye ait. Doğru konumu seçin."
+        }
+        "The 3D assets of this project exceed the memory limit." => {
+            "Bu projenin 3B varlıkları bellek sınırını aşıyor."
+        }
+        "The scene changed on disk. Your open work is safe and the file was not overwritten." => {
+            "Sahne diskte değişti. Açık çalışmanız korunuyor, dosyanın üzerine yazılmadı."
+        }
+        "One scene can use up to 32 different 3D assets." => {
+            "Tek sahnede en fazla 32 farklı 3B varlık saklanabilir."
+        }
+        "Could not save the start preference." => "Başlangıç tercihi kaydedilemedi.",
+        "Stop Play or finish the current request first." => {
+            "Önce oyunu durdurun veya bekleyen işlemi tamamlayın."
+        }
+        "This action is not available right now." => "Bu işlem şu anda kullanılamıyor.",
+        // Rejected scene edits
+        "Restore the linked asset in Project Files." => {
+            "Bağlı kaynağı Proje dosyaları’na geri yükleyin."
+        }
+        "Unlock the object before editing it." => {
+            "Kilitli nesneyi düzenlemek için önce kilidini açın."
+        }
+        "The parent is missing, would create a loop or is more than 24 levels deep." => {
+            "Ebeveyn bulunamadı, döngü oluştu veya 24 seviye aşıldı."
+        }
+        "This rule needs a collectible and a positive score." => {
+            "Bu kural için bir toplanabilir ve pozitif puan seçin."
+        }
+        "The sun direction, intensity or color is out of range." => {
+            "Güneşin yönü, şiddeti veya rengi geçersiz."
+        }
+        "The object ID is not valid." => "Nesne kimliği geçersiz.",
+        "The scene changed in the meantime. Try again." => {
+            "Sahne bu sırada değişti. Yeniden deneyin."
+        }
+        "Change between 1 and 64 objects at a time." => {
+            "Tek seferde 1 ile 64 arasında nesne değiştirin."
+        }
+        "This project cannot store more revisions." => {
+            "Bu projede daha fazla sürüm oluşturulamıyor."
+        }
+        "This object is already in the scene." => "Bu nesne zaten sahnede.",
+        "This object is no longer in the scene." => "Bu nesne artık sahnede yok.",
+        "Use a unique name of up to 64 characters." => {
+            "Kullanılmayan, en fazla 64 karakterlik bir ad girin."
+        }
+        "Position, rotation or scale is out of range." => {
+            "Konum, döndürme veya ölçek geçerli aralığın dışında."
+        }
+        "The color is not valid." => "Renk geçersiz.",
+        _ => return None,
+    })
+}
+
+pub(crate) fn meshy_balance(text: &str) -> Cow<'_, str> {
+    if DISPLAY.get().turkish && text.starts_with("Meshy connected · ") {
+        return text
+            .replace("Meshy connected", "Meshy bağlı")
+            .replace(" credits", " kredi")
+            .replace(" downloads left", " indirme hakkı kaldı")
+            .into();
+    }
+    text.into()
+}
+
+pub(crate) fn tool_title(text: &str) -> Cow<'_, str> {
+    if DISPLAY.get().turkish
+        && let Some((kind @ ("Preview" | "Review"), title)) = text.split_once(" · ")
+    {
+        return format!("{} · {}", status(kind), feedback(title)).into();
+    }
+    status(text).into()
+}
+
+pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
+    if !DISPLAY.get().turkish {
+        return text.into();
+    }
+    if let Some((model, reason)) = text.rsplit_once("  ·  ")
+        && reason.ends_with("Access verified.")
+    {
+        return format!("{model}  ·  {}", connection_reason(reason)).into();
+    }
+    if text.ends_with("Access verified.") {
+        return connection_reason(text);
+    }
+    if let Some(provider) = text
+        .strip_prefix("Removed the saved ")
+        .and_then(|s| s.strip_suffix(" account."))
+    {
+        return format!("Kayıtlı {provider} hesabı kaldırıldı.").into();
+    }
+    if let Some(n) = text.strip_suffix(" completed Meshy models available.") {
+        return format!("{n} tamamlanmış Meshy modeli var.").into();
+    }
+    if let Some(n) = text.strip_suffix(" proposed changes") {
+        return format!("{n} değişiklik önerisi").into();
+    }
+    if let Some(n) = text
+        .strip_prefix("Applied ")
+        .and_then(|s| s.strip_suffix(" edits together. Undo with Ctrl+Z."))
+    {
+        return format!("{n} düzenleme birlikte uygulandı. Ctrl+Z ile geri alın.").into();
+    }
+    if let Some(progress) = text.strip_prefix("Generating · ") {
+        return format!("Oluşturuluyor · {progress}").into();
+    }
+    if let Some((names, reason)) = text
+        .strip_prefix("Could not import ")
+        .and_then(|s| s.rsplit_once(" · "))
+    {
+        return format!("{names} içe aktarılamadı · {}", status(reason)).into();
+    }
+    for (before, after, turkish) in NAMED {
+        if let Some(name) = text
+            .strip_prefix(before)
+            .and_then(|s| s.strip_suffix(after))
+            .filter(|s| !s.is_empty())
+        {
+            return turkish.replacen("{}", name, 1).into();
+        }
+    }
+    status(text).into()
+}
+
+/// Messages about one file, object or count: text before, text after, translation.
+const NAMED: &[(&str, &str, &str)] = &[
+    (
+        "Added ",
+        " files to the project.",
+        "{} dosya projeye eklendi.",
+    ),
+    ("Added ", " to the project.", "{} projeye eklendi."),
+    (
+        "Deleted ",
+        " objects. Undo brings them back.",
+        "{} nesne silindi. Geri al ile geri gelir.",
+    ),
+    (
+        "Deleted ",
+        ". Undo brings it back.",
+        "{} silindi. Geri al ile geri gelir.",
+    ),
+    ("Removed ", " from the project.", "{} projeden kaldırıldı."),
+    (
+        "Updated ",
+        " everywhere it is used.",
+        "{} kullanıldığı her yerde güncellendi.",
+    ),
+    (
+        "Attached ",
+        " to the chat. Nothing is sent.",
+        "{} sohbete eklendi. Dosya gönderilmez.",
+    ),
+    ("Placed ", " in the scene.", "{} sahneye yerleştirildi."),
+    ("", " is already in the project.", "{} zaten projede."),
+    ("Applied ", " to the object.", "{} nesneye uygulandı."),
+    ("Add ", " files to the project", "{} dosyayı projeye ekle"),
+    ("Apply to ", "", "Uygula · {}"),
+    ("Local preview · ", "", "Yerel önizleme · {}"),
+    (
+        "",
+        " edit(s) applied. Undo is available.",
+        "{} düzenleme uygulandı. Geri alabilirsiniz.",
+    ),
+];
+
+fn connection_reason(text: &str) -> Cow<'_, str> {
+    if let Some(previous) = text
+        .strip_prefix("You switched from ")
+        .and_then(|s| s.strip_suffix(". Access verified."))
+    {
+        return format!("Önceki model {previous}. Erişim doğrulandı.").into();
+    }
+    status(text).into()
+}
+
+/// Translate the editor's approval copy around a prompt, never the prompt itself.
+pub(crate) fn review_detail(text: &str) -> Cow<'_, str> {
+    if !DISPLAY.get().turkish {
+        return text.into();
+    }
+    if let Some(prompt) =
+        text.strip_prefix("Send this prompt to Meshy to create untextured geometry?\n\n")
+    {
+        return format!(
+            "Dokusuz model oluşturmak için bu istem Meshy’ye gönderilsin mi?\n\n{prompt}"
+        )
+        .into();
+    }
+    if let Some(name) = text.strip_suffix("\nDownloading this GLB can use your plan allowance. The scene will remain unchanged until you accept the preview.") {
+        return format!("{name}\nBu GLB dosyası indirme kotanızdan düşebilir. Önizlemeyi onaylayana kadar sahne değişmeyecek.").into();
+    }
+    if let Some((notice, prompt)) = text
+        .strip_suffix("\n\nResume under AI Account › Meshy.")
+        .and_then(|body| body.split_once("\n\n"))
+    {
+        let notice = match notice {
+            "Downloading one GLB may use your plan allowance. The editor will save the file locally, bind Idle, Walk, Run and Jump, then show a preview." => {
+                "Bir GLB dosyası indirmek kotanızdan düşebilir. Editör dosyayı cihaza kaydedip durma, yürüme, koşma ve zıplama hareketlerini bağlayacak, ardından önizlemeyi gösterecek."
+            }
+            "This step spends Meshy credits. The description and job IDs will be saved locally for resume. Each later charge requires separate approval." => {
+                "Bu adım Meshy kredisi harcar. Daha sonra devam edebilmeniz için açıklama ve görev kimlikleri cihaza kaydedilir. Sonraki her harcama için ayrı onay gerekir."
+            }
+            _ => return text.into(),
+        };
+        return format!(
+            "{notice}\n\n{prompt}\n\nYZ hesabı › Meshy bölümünden devam edebilirsiniz."
+        )
+        .into();
+    }
+    let known = status(text);
+    if known != text {
+        return known.into();
+    }
+    text.split('\n')
+        .map(change_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into()
+}
+
+/// One line of a scene preview. Object names and numbers stay as they are.
+fn change_line(line: &str) -> Cow<'_, str> {
+    match line {
+        "Sun" => return "Güneş".into(),
+        "  Transform unchanged" => return "  Dönüşüm değişmedi".into(),
+        _ => {}
+    }
+    if let Some(name) = line.strip_suffix("  ·  Apply texture") {
+        return format!("{name}  ·  Doku uygula").into();
+    }
+    if line.contains("Bearing ") && line.contains(" lux ") {
+        return line
+            .replacen("Bearing", "Yön", 1)
+            .replacen("Elevation", "Yükseklik", 1)
+            .into();
+    }
+    for (english, turkish) in [
+        ("Add ", "Ekle: "),
+        ("Delete ", "Sil: "),
+        ("  Position (m)", "  Konum (m)"),
+        ("  Rotation (XYZW)", "  Döndürme (XYZW)"),
+        ("  Scale", "  Ölçek"),
+    ] {
+        if let Some(rest) = line.strip_prefix(english) {
+            return format!("{turkish}{rest}").into();
+        }
+    }
+    line.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_scope_preserves_language_and_contrast_across_windows() {
+        with_display(true, false, || {
+            assert_eq!(tr("Play", "Oynat"), "Oynat");
+            with_display(false, true, || {
+                assert_eq!(tr("Play", "Oynat"), "Play");
+                assert!(high_contrast());
+            });
+            assert!(!high_contrast());
+            assert_eq!(tr("Play", "Oynat"), "Oynat");
+        });
+        assert_eq!(tr("Play", "Oynat"), "Play");
+    }
+
+    #[test]
+    fn translated_confirmation_preserves_the_exact_meshy_prompt() {
+        let prompt = "Apply · Review · decoration";
+        let detail =
+            format!("Send this prompt to Meshy to create untextured geometry?\n\n{prompt}");
+        with_display(true, false, || {
+            assert_eq!(status("Spend credits"), "Kredi harca");
+            assert_eq!(
+                review_detail(&detail).split_once("\n\n").map(|(_, p)| p),
+                Some(prompt)
+            );
+            assert_eq!(status("unrecognized"), "unrecognized");
+        });
+        assert_eq!(review_detail(&detail), detail);
+    }
+
+    #[test]
+    fn local_feedback_keeps_names_and_reads_in_both_languages() {
+        let failed = "Could not import Kristal · 2.glb · The file name is too long.";
+        assert_eq!(localize(failed, false), failed);
+        for (english, turkish) in [
+            (
+                failed,
+                "Kristal · 2.glb içe aktarılamadı · Dosya adı çok uzun.",
+            ),
+            ("Added 3 files to the project.", "3 dosya projeye eklendi."),
+            (
+                "Added Taş {}.glb to the project.",
+                "Taş {}.glb projeye eklendi.",
+            ),
+            ("Project saved.", "Proje kaydedildi."),
+            ("Kristal", "Kristal"),
+        ] {
+            assert_eq!(localize(english, true), turkish);
+        }
+        let change = "Add Kristal  ·  X 0.00 m\nLamp\n  Scale  [1.0] › [2.0]\nDelete Door";
+        with_display(true, false, || {
+            assert_eq!(
+                review_detail(change),
+                "Ekle: Kristal  ·  X 0.00 m\nLamp\n  Ölçek  [1.0] › [2.0]\nSil: Door"
+            );
+        });
+        assert_eq!(review_detail(change), change);
+    }
+
+    /// egui draws an empty box for a missing glyph, so check every character that the
+    /// editor sources can put on the screen instead of a hand-picked list.
+    #[test]
+    fn fonts_cover_every_character_in_the_editor_sources() -> std::io::Result<()> {
+        fn collect(
+            dir: &std::path::Path,
+            out: &mut std::collections::BTreeSet<char>,
+        ) -> std::io::Result<()> {
+            for entry in std::fs::read_dir(dir)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    collect(&path, out)?;
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(path)?;
+                    let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+                    out.extend(code.flat_map(str::chars).filter(|c| !c.is_ascii()));
+                }
+            }
+            Ok(())
+        }
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut used = "çÇğĞıİöÖşŞüÜ".chars().collect();
+        for name in ["rengine_ui", "rengine_runtime"] {
+            collect(&crates.join(name).join("src"), &mut used)?;
+        }
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput::default());
+        let font = egui::FontId::proportional(14.);
+        let missing: Vec<_> = used
+            .into_iter()
+            .filter(|c| !ctx.fonts_mut(|fonts| fonts.has_glyph(&font, *c)))
+            .collect();
+        let _ = ctx.end_pass();
+        assert!(missing.is_empty(), "no glyph for {missing:?}");
+        Ok(())
+    }
+}

@@ -1,9 +1,15 @@
-//! Viewport navigation, primitive picking and transient world-space translation.
+//! Viewport navigation, primitive picking and transient transform edits.
+
+mod gizmo;
+mod marker;
+use gizmo::{Drag, Gizmo};
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Color32, CursorIcon, Key, Painter, PointerButton, Pos2, Rect, Response, Stroke, Vec2};
 use glam::{DVec3, Mat4, Quat, Vec3, camera::rh};
 use rengine_core::{EntityUid, ProjectSnapshot, Shape, Transform};
-use rengine_ui::Action;
+use rengine_ui::{Action, command_click};
 
 const NEAR: f32 = 0.03;
 const FAR: f32 = 8192.0;
@@ -21,6 +27,10 @@ pub(crate) struct InteractionResult {
 
 #[derive(Clone)]
 pub(crate) struct Camera {
+    pub(crate) fly: bool,
+    pub(crate) tool: u8,
+    pub(crate) local: bool,
+    pub(crate) snap: bool,
     pivot: Vec3,
     distance: f32,
     yaw: f32,
@@ -36,11 +46,37 @@ impl Default for Camera {
             yaw: 25_f32.to_radians(),
             pitch: 26_f32.to_radians(),
             drag: None,
+            fly: false,
+            tool: 0,
+            local: false,
+            snap: false,
         }
     }
 }
 
 impl Camera {
+    pub(crate) fn course() -> Self {
+        Self {
+            yaw: 0.,
+            pitch: 0.83,
+            distance: 16.,
+            pivot: Vec3::ZERO,
+            drag: None,
+            fly: false,
+            tool: 0,
+            local: false,
+            snap: false,
+        }
+    }
+    /// Return to the first view without changing the selected tool.
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            tool: self.tool,
+            local: self.local,
+            snap: self.snap,
+            ..Self::default()
+        };
+    }
     fn orientation(&self) -> Quat {
         Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch)
     }
@@ -65,17 +101,147 @@ impl Camera {
         self.drag = None;
     }
 
+    pub(crate) fn follow(&mut self, position: Vec3) {
+        self.pivot = position;
+    }
+
+    pub(crate) fn ground_direction(&self, direction: Vec3) -> Vec3 {
+        Quat::from_rotation_y(self.yaw) * direction.normalize_or_zero()
+    }
+
+    /// Clicked point on the level the player walks on.
+    pub(crate) fn ground_target(&self, viewport: &Response, height: f32) -> Option<Vec3> {
+        if !viewport.clicked_by(PointerButton::Primary) {
+            return None;
+        }
+        self.ray(viewport.rect, viewport.interact_pointer_pos()?)
+            .plane(Vec3::Y * height, Vec3::Y)
+    }
     fn ray(&self, rect: Rect, pos: Pos2) -> Ray {
-        let rot = self.orientation();
+        Self::ray_from(self.eye(), self.yaw, self.pitch, rect, pos)
+    }
+    fn ray_from(origin: Vec3, yaw: f32, pitch: f32, rect: Rect, pos: Pos2) -> Ray {
+        let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
         let delta =
             (pos - rect.center()) * (2.0 * Self::slope(rect.aspect_ratio()) / rect.height());
         Ray {
-            origin: self.pivot + rot * Vec3::Z * self.distance,
+            origin,
             direction: rot * Vec3::new(delta.x, -delta.y, -1.0).normalize(),
         }
     }
 
+    pub(crate) fn from_marker(t: Transform) -> Self {
+        let (yaw, pitch, _) = Quat::from_array(t.rotation).to_euler(glam::EulerRot::YXZ);
+        let mut c = Self {
+            yaw,
+            pitch: (-pitch).clamp(-1.54, 1.54),
+            ..Self::default()
+        };
+        c.pivot = Vec3::from(t.translation) + c.orientation() * Vec3::NEG_Z * c.distance;
+        c
+    }
+    pub(crate) fn surface(
+        &self,
+        rect: Rect,
+        pos: Pos2,
+        project: &ProjectSnapshot,
+    ) -> Option<(Option<EntityUid>, Vec3)> {
+        let r = self.ray(rect, pos);
+        r.pick(project)
+            .map(|(id, _, p)| (Some(id), p))
+            .or_else(|| r.plane(Vec3::ZERO, Vec3::Y).map(|p| (None, p)))
+    }
+    /// Object whose viewport symbol is below the pointer.
+    pub(crate) fn marker_at(
+        &self,
+        rect: Rect,
+        pos: Pos2,
+        project: &ProjectSnapshot,
+    ) -> Option<EntityUid> {
+        let matrix = self.view_projection(rect.aspect_ratio());
+        marker::pick(rect, matrix, project, pos).map(|(id, _)| id)
+    }
+    /// Draw the symbols of objects without a shape, moved to `poses` during a drag.
+    pub(crate) fn draw_markers(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        project: &ProjectSnapshot,
+        poses: &BTreeMap<EntityUid, Transform>,
+        chosen: impl Fn(EntityUid) -> bool,
+    ) {
+        let matrix = self.view_projection(rect.aspect_ratio());
+        marker::draw(painter, rect, matrix, project, poses, chosen);
+    }
+    pub(super) fn eye(&self) -> Vec3 {
+        self.pivot + self.orientation() * Vec3::Z * self.distance
+    }
+    pub(super) fn pick_live(
+        &self,
+        rect: Rect,
+        pos: Pos2,
+        objects: impl Iterator<Item = (EntityUid, Shape, Transform)>,
+    ) -> Option<EntityUid> {
+        let ray = self.ray(rect, pos);
+        objects
+            .filter_map(|(id, shape, t)| Some((id, ray.intersect(shape, t)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|p| p.0)
+    }
+    pub(super) fn draw_drop(
+        &self,
+        ctx: &egui::Context,
+        rect: Rect,
+        point: Vec3,
+        bounds: Option<Transform>,
+    ) {
+        let p = ctx.debug_painter().with_clip_rect(rect);
+        let vp = self.view_projection(rect.aspect_ratio());
+        let t = bounds.unwrap_or(Transform {
+            translation: (point + Vec3::Y * 0.5).into(),
+            scale: [1.; 3],
+            rotation: Quat::IDENTITY.to_array(),
+        });
+        let project = |i: usize| {
+            let sign = |b| if i & b == 0usize { -0.5 } else { 0.5 };
+            let corner = Vec3::new(sign(1), sign(2), sign(4)) * Vec3::from(t.scale);
+            let clip =
+                vp * (Vec3::from(t.translation) + Quat::from_array(t.rotation) * corner).extend(1.);
+            (clip.w > NEAR).then(|| {
+                rect.center()
+                    + Vec2::new(clip.x * rect.width(), -clip.y * rect.height()) * (0.5 / clip.w)
+            })
+        };
+        for i in 0..8 {
+            for bit in [1, 2, 4] {
+                if i & bit == 0
+                    && let (Some(a), Some(b)) = (project(i), project(i | bit))
+                {
+                    p.line_segment([a, b], (2., Color32::from_rgb(99, 229, 255)));
+                }
+            }
+        }
+    }
     fn navigate(&mut self, viewport: &Response, dt: f32, keyboard: bool) {
+        if self.fly {
+            if keyboard {
+                viewport.ctx.input(|i| {
+                    // Relative counts keep arriving at the cursor lock point.
+                    let delta = i.pointer.motion().unwrap_or_default();
+                    let eye = self.pivot + self.orientation() * Vec3::Z * self.distance;
+                    self.yaw = (self.yaw - delta.x * 0.004).rem_euclid(std::f32::consts::TAU);
+                    self.pitch = (self.pitch + delta.y * 0.004).clamp(-1.54, 1.54);
+                    let rot = self.orientation();
+                    let down = |k| f32::from(i.key_down(k));
+                    let motion = rot
+                        * Vec3::new(down(Key::D) - down(Key::A), 0., down(Key::S) - down(Key::W))
+                        + Vec3::Y * (down(Key::Space) - f32::from(i.modifiers.shift));
+                    self.pivot = eye - rot * Vec3::Z * self.distance
+                        + motion.normalize_or_zero() * dt.clamp(0., 0.1) * 5.;
+                });
+            }
+            return;
+        }
         let delta = viewport.drag_delta();
         let orbit = viewport.dragged_by(PointerButton::Secondary);
         let pan = viewport.dragged_by(PointerButton::Middle);
@@ -116,7 +282,7 @@ impl Camera {
         &mut self,
         viewport: &Response,
         project: &ProjectSnapshot,
-        selected: Option<EntityUid>,
+        (selected, extra): (Option<EntityUid>, &BTreeSet<EntityUid>),
         playing: bool,
         dt: f32,
     ) -> InteractionResult {
@@ -132,42 +298,34 @@ impl Camera {
             && (viewport.has_focus() || !ctx.wants_keyboard_input())
             && !ctx.input(|i| i.modifiers.command || i.modifiers.alt);
         if !focused {
+            self.fly = false;
             self.drag = None;
         } else if self.drag.is_none() {
             self.navigate(viewport, dt, keyboard);
         }
         let painter = ctx.layer_painter(viewport.layer_id).with_clip_rect(rect);
         draw_compass(&painter, self.orientation(), rect);
-        if playing {
+        if self.fly || playing {
             self.drag = None;
             return result;
         }
 
-        let mut target =
-            selected.and_then(|id| project.entities().get(&id).map(|e| (id, e.transform)));
+        let mut target = selected.and_then(|id| {
+            project
+                .entities()
+                .get(&id)
+                .filter(|e| !e.components.hidden && !e.components.locked)
+                .map(|e| (id, e.transform))
+        });
         if keyboard && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.drag.take().is_none() && viewport.hovered() {
                 result.actions.push(Action::Select(None));
             }
             return result;
         }
-        if let Some((id, transform)) = target
-            && keyboard
-            && viewport.hovered()
-            && self.drag.is_none()
-        {
-            if ctx.input(|i| i.key_pressed(Key::Delete)) {
-                result.actions.push(Action::Delete(id));
-                return result;
-            }
-            if ctx.input(|i| i.key_pressed(Key::F)) {
-                self.focus(&transform);
-            }
-        }
-
         let projection = self.view_projection(rect.aspect_ratio());
-        let widget =
-            |transform: Transform| Gizmo::project(rect, projection, transform.translation.into());
+        let (eye, tool, local) = (self.eye(), self.tool, self.local);
+        let widget = |t: Transform| Gizmo::new(rect, projection, eye, tool, &t, local);
         let started = viewport.drag_started_by(PointerButton::Primary);
         let origin = if started {
             ctx.input(|i| i.pointer.press_origin())
@@ -179,40 +337,62 @@ impl Camera {
             && let Some(pos) = origin
         {
             let ray = self.ray(rect, pos);
-            let axis = target.and_then(|(_, t)| widget(t)?.hit(pos));
+            // A click through a handle selects the underlying object. Only drags claim an axis.
+            let grip = target
+                .filter(|_| started)
+                .and_then(|(_, t)| widget(t)?.hit(pos));
             let mut surface = None;
-            if axis.is_none() {
-                let hit = ray.pick(project);
-                target = hit.map(|(id, transform, _)| (id, transform));
-                surface = hit.map(|(_, _, point)| point);
-                result
-                    .actions
-                    .push(Action::Select(target.map(|(id, _)| id)));
+            if grip.is_none() {
+                // Symbols are drawn above all shapes, so they also win the click.
+                target = marker::pick(rect, projection, project, pos);
+                if target.is_none()
+                    && let Some((id, transform, point)) = ray.pick(project)
+                {
+                    target = Some((id, transform));
+                    surface = Some(point);
+                }
+                let several = command_click(ctx);
+                let action = match target.map(|(id, _)| id) {
+                    Some(id) if several && !started => Some(Action::Toggle(id)),
+                    // Dragging any selected object moves the whole selection.
+                    Some(id) if started && (several || extra.contains(&id)) => {
+                        Some(Action::Extend(id))
+                    }
+                    Some(id) if started && selected == Some(id) => None,
+                    None if several => None,
+                    id => Some(Action::Select(id)),
+                };
+                result.actions.extend(action);
             }
             if let Some((id, transform)) = target {
                 if viewport.double_clicked() {
                     result.actions.push(Action::Focus(id));
-                } else if started {
-                    self.drag = Drag::begin(id, transform, ray, axis, surface);
+                } else if started && !project.entities()[&id].components.locked {
+                    self.drag = widget(transform).and_then(|gizmo| {
+                        Drag::begin(id, transform, &gizmo, self.snap, (ray, pos), grip, surface)
+                    });
                 }
             }
         }
 
-        if let Some(drag) = &self.drag {
+        if let Some(drag) = &mut self.drag {
             let released = viewport.drag_stopped_by(PointerButton::Primary);
             if (released || viewport.dragged_by(PointerButton::Primary))
                 && target.is_some_and(|(id, t)| id == drag.id && t == drag.original)
                 && let Some(pos) = ctx.input(|i| i.pointer.interact_pos())
-                && let Some(t) = drag.moved(self.ray(rect, pos))
             {
-                ctx.set_cursor_icon(CursorIcon::Grabbing);
-                target = Some((drag.id, t));
-                if released {
-                    if t != drag.original {
-                        result.actions.push(Action::Transform(drag.id, t));
+                let ray = Self::ray_from(eye, self.yaw, self.pitch, rect, pos);
+                if let Some((t, text)) = drag.follow(ray, pos) {
+                    ctx.set_cursor_icon(CursorIcon::Grabbing);
+                    target = Some((drag.id, t));
+                    if released {
+                        if t != drag.original {
+                            result.actions.push(Action::Transform(drag.id, t));
+                        }
+                    } else {
+                        result.preview = target;
+                        gizmo::value(&painter, rect, pos, text);
                     }
-                } else {
-                    result.preview = target;
                 }
             }
             if released || !viewport.dragged_by(PointerButton::Primary) {
@@ -226,56 +406,10 @@ impl Camera {
             if self.drag.is_none() && hover.is_some() {
                 ctx.set_cursor_icon(CursorIcon::Grab);
             }
-            gizmo.draw(&painter, self.drag.as_ref().map_or(hover, |drag| drag.axis));
+            let active = self.drag.as_ref().map_or(hover, |drag| drag.grip);
+            gizmo.draw(&painter, active.map(|grip| grip.index));
         }
         result
-    }
-}
-
-#[derive(Clone)]
-struct Drag {
-    id: EntityUid,
-    original: Transform,
-    start: Vec3,
-    normal: Vec3,
-    axis: Option<Vec3>,
-}
-
-impl Drag {
-    fn begin(
-        id: EntityUid,
-        original: Transform,
-        ray: Ray,
-        axis: Option<Vec3>,
-        surface: Option<Vec3>,
-    ) -> Option<Self> {
-        // Drag the point actually picked, so tall objects stay under the pointer.
-        let anchor = surface.unwrap_or_else(|| original.translation.into());
-        // A plane containing the axis and facing the camera avoids unstable screen-space scaling.
-        let normal = match axis {
-            Some(a) => (ray.direction - a * ray.direction.dot(a)).try_normalize()?,
-            None => Vec3::Y,
-        };
-        Some(Self {
-            id,
-            original,
-            start: ray.plane(anchor, normal)?,
-            normal,
-            axis,
-        })
-    }
-
-    fn moved(&self, ray: Ray) -> Option<Transform> {
-        let mut offset = ray.plane(self.start, self.normal)? - self.start;
-        if let Some(axis) = self.axis {
-            offset = axis * offset.dot(axis);
-        } else {
-            offset.y = 0.0;
-        }
-        let mut transform = self.original;
-        transform.translation = (Vec3::from(transform.translation) + offset).to_array();
-        transform.validate().ok()?;
-        Some(transform)
     }
 }
 
@@ -297,6 +431,7 @@ impl Ray {
         project
             .entities()
             .iter()
+            .filter(|(_, d)| !d.components.hidden && !d.components.marker())
             .filter_map(|(id, data)| {
                 let distance = self.intersect(data.shape, data.transform)?;
                 Some((*id, data.transform, distance))
@@ -386,82 +521,6 @@ fn roots(a: f64, b: f64, c: f64) -> [f64; 2] {
     }
     let discriminant = (b * b - a * c).sqrt();
     [(-b - discriminant) / a, (-b + discriminant) / a]
-}
-
-struct Gizmo {
-    center: Pos2,
-    arrows: [(Vec3, Vec2, Color32); 3],
-}
-
-impl Gizmo {
-    fn project(rect: Rect, matrix: Mat4, position: Vec3) -> Option<Self> {
-        let clip = matrix * position.extend(1.0);
-        if clip.w <= 0.0 || !(0.0..=clip.w).contains(&clip.z) {
-            return None;
-        }
-        let ndc = clip.truncate() / clip.w;
-        let screen = |p: Vec3| Vec2::new(p.x * rect.width(), -p.y * rect.height()) * 0.5;
-        let center = rect.center() + screen(ndc);
-        if !rect.contains(center) {
-            return None;
-        }
-        let world_to_screen = matrix.row(1).truncate().length() * rect.height();
-        let arrows = AXES.map(|(axis, _, color)| {
-            // Derivative of the perspective divide keeps each handle a constant screen size.
-            let v = matrix * axis.extend(0.0);
-            let tangent = screen(v.truncate() - ndc * v.w);
-            let projected = tangent * (128.0 / world_to_screen);
-            (axis, projected, color)
-        });
-        Some(Self { center, arrows })
-    }
-
-    fn hit(&self, pos: Pos2) -> Option<Vec3> {
-        let delta = pos - self.center;
-        if delta.length() < 9.0 {
-            return None;
-        }
-        self.arrows
-            .iter()
-            .filter_map(|&(axis, arrow, _)| {
-                let t = (delta.dot(arrow) / arrow.length_sq()).clamp(0.0, 1.0);
-                let distance = (delta - arrow * t).length();
-                (arrow.length() > 14.0 && distance <= 7.0).then_some((axis, distance))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(axis, _)| axis)
-    }
-
-    fn draw(&self, painter: &Painter, highlighted: Option<Vec3>) {
-        let halo = Color32::from_black_alpha(125);
-        for (axis, arrow, color) in self.arrows {
-            if arrow.length() <= 14.0 {
-                continue;
-            }
-            let color = if Some(axis) == highlighted {
-                Color32::WHITE
-            } else {
-                color
-            };
-            let tip = self.center + arrow;
-            let direction = arrow.normalized();
-            let base = tip - direction * 11.0;
-            let side = direction.rot90() * 4.0;
-            painter.line_segment([self.center, base], Stroke::new(4.5_f32, halo));
-            painter.line_segment([self.center, base], Stroke::new(2.5_f32, color));
-            painter.add(egui::Shape::convex_polygon(
-                vec![tip, base + side, base - side],
-                color,
-                Stroke::new(0.85_f32, halo),
-            ));
-        }
-        painter.circle(
-            self.center,
-            4.0,
-            Color32::from_gray(32),
-            Stroke::new(1.5_f32, Color32::WHITE),
-        );
-    }
 }
 
 fn draw_compass(painter: &Painter, orientation: Quat, rect: Rect) {
@@ -557,42 +616,6 @@ mod tests {
     }
 
     #[test]
-    fn axis_drag_only_moves_along_the_picked_axis() -> Result<(), &'static str> {
-        let camera = Camera::default();
-        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 500.0));
-        let gizmo = Gizmo::project(
-            rect,
-            camera.view_projection(rect.aspect_ratio()),
-            camera.pivot,
-        )
-        .ok_or("missing gizmo")?;
-        let original = Transform {
-            translation: camera.pivot.into(),
-            ..IDENTITY
-        };
-        for (axis, arrow, _) in gizmo.arrows {
-            let pos = gizmo.center + arrow * 0.6;
-            let hit = gizmo.hit(pos);
-            assert_eq!(hit, Some(axis));
-            let drag = Drag::begin(
-                EntityUid::generate(),
-                original,
-                camera.ray(rect, pos),
-                hit,
-                None,
-            )
-            .ok_or("invalid drag plane")?;
-            let moved = drag
-                .moved(camera.ray(rect, pos + arrow))
-                .ok_or("invalid drag offset")?;
-            let offset = Vec3::from(moved.translation) - camera.pivot;
-            assert!(offset.dot(axis) > 0.0);
-            assert_eq!(offset.cross(axis), Vec3::ZERO);
-        }
-        Ok(())
-    }
-
-    #[test]
     fn pointer_drag_previews_then_commits_once_and_cannot_edit_in_play() -> Result<(), SceneError> {
         let mut project = ProjectSnapshot::default();
         let mut camera = Camera::default();
@@ -603,6 +626,8 @@ mod tests {
             ops: vec![SceneOp::SpawnEntity {
                 entity: id,
                 data: SceneEntity {
+                    components: Default::default(),
+                    gameplay: None,
                     name: "Target".into(),
                     shape: Shape::Cube,
                     transform: Transform {
@@ -626,7 +651,8 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let viewport =
                         ui.interact(rect, ui.id().with("viewport"), Sense::click_and_drag());
-                    result = camera.update(&viewport, &project, Some(id), playing, 1.0 / 60.0);
+                    let selection = (Some(id), &BTreeSet::new());
+                    result = camera.update(&viewport, &project, selection, playing, 1.0 / 60.0);
                 });
             });
             result
@@ -642,7 +668,8 @@ mod tests {
         frame(vec![Event::PointerMoved(start)], false);
         frame(vec![button(start, true)], false);
         let preview = frame(vec![Event::PointerMoved(end)], false);
-        assert_eq!(preview.actions, vec![Action::Select(Some(id))]);
+        // The object is already selected, so the drag leaves the selection alone.
+        assert!(preview.actions.is_empty());
         let (_, moved) = preview.preview.ok_or(SceneError::MissingEntity)?;
         assert_eq!(moved.translation[1], 1.0);
         let commit = frame(vec![button(end, false)], false);

@@ -24,6 +24,15 @@ const MAX_JSON: usize = 1024 * 1024;
 const MAX_GLB: usize = 64 * 1024 * 1024;
 
 // Prevent concurrent token rotation, sign-in and removal in this editor process.
+tokio::task_local! { static EXPECTED: Uuid; }
+/// Bind an entire remote job to its original local grant, including status polls.
+pub async fn bound<T>(owner: Option<Uuid>, work: impl std::future::Future<Output = T>) -> T {
+    if let Some(id) = owner {
+        EXPECTED.scope(id, work).await
+    } else {
+        work.await
+    }
+}
 static ACCOUNT: Mutex<()> = Mutex::const_new(());
 
 /// Diagnostics contain only static messages. In particular, response text, OAuth
@@ -83,6 +92,10 @@ pub enum Task {
 
 /// Open the system browser and verify a new account before saving its grant.
 pub async fn connect() -> Result<String> {
+    connect_owned().await.map(|v| v.1)
+}
+/// Return a non-secret local grant ID alongside the balance.
+pub async fn connect_owned() -> Result<(Uuid, String)> {
     let _guard = ACCOUNT.lock().await;
     let client = http()?;
     let grant = oauth::authorize(&client).await?;
@@ -92,12 +105,17 @@ pub async fn connect() -> Result<String> {
         .await?;
     let summary = tools::balance(&balance)?;
     grant.save().await?;
-    Ok(summary)
+    Ok((grant.owner, summary))
 }
 
 /// Refresh the saved account when necessary and run a credit-free balance check.
 pub async fn check() -> Result<String> {
-    tools::balance(&call(Tool::Balance).await?)
+    check_owned().await.map(|v| v.1)
+}
+/// Read balance and identity under the same account lock.
+pub async fn check_owned() -> Result<(Uuid, String)> {
+    let (owner, data) = owned(Tool::Balance).await?;
+    Ok((owner, tools::balance(&data)?))
 }
 
 /// Remove the local credential and attempt to revoke access at Meshy.
@@ -125,6 +143,16 @@ pub async fn refine(task: &str, request_id: Uuid) -> Result<String> {
     }
     let model = tools::Model::parse(task)?;
     let result = call(Tool::Refine { model, request_id }).await?;
+    tools::handle(&result).ok_or(MeshyError::Protocol)
+}
+
+/// Request a biped rig on a completed textured model after credit approval.
+pub async fn rig(task: &str, request_id: Uuid) -> Result<String> {
+    if request_id.is_nil() {
+        return Err(MeshyError::Input);
+    }
+    let model = tools::Model::parse(task)?;
+    let result = call(Tool::Rig { model, request_id }).await?;
     tools::handle(&result).ok_or(MeshyError::Protocol)
 }
 
@@ -156,9 +184,19 @@ pub async fn download(task: &str) -> Result<Vec<u8>> {
 }
 
 async fn call(tool: Tool<'_>) -> Result<Value> {
+    owned(tool).await.map(|v| v.1)
+}
+async fn owned(tool: Tool<'_>) -> Result<(Uuid, Value)> {
     let _guard = ACCOUNT.lock().await;
     let client = http()?;
     let mut grant = oauth::Grant::load().await?;
+    if grant.owner.is_nil() {
+        grant.owner = Uuid::new_v4();
+        grant.save().await?;
+    }
+    if EXPECTED.try_with(|id| *id != grant.owner).unwrap_or(false) {
+        return Err(MeshyError::SignIn);
+    }
     if grant.expiring() {
         grant.refresh(&client).await?;
     }
@@ -170,7 +208,7 @@ async fn call(tool: Tool<'_>) -> Result<Value> {
         }
         other => other?,
     };
-    session.call(tool).await
+    Ok((grant.owner, session.call(tool).await?))
 }
 
 fn http() -> Result<Client> {

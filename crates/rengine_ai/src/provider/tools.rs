@@ -30,7 +30,7 @@ const TOOLS: [(&str, &str); 7] = [
     ),
     (
         "meshy_generate",
-        "Request approval for Meshy text-to-3D. Only when requested. Use alone.",
+        "Request approval for Meshy text-to-3D. For a playable character set playable=true. Use alone.",
     ),
     (
         "blender_model",
@@ -128,6 +128,11 @@ pub(super) fn validate(
                 {
                     return Err(Error::Proposal);
                 }
+                if item["arguments"]["playable"] == true {
+                    return Ok(Proposal::Character {
+                        prompt: prompt.to_owned(),
+                    });
+                }
                 return Ok(Proposal::Meshy {
                     prompt: prompt.to_owned(),
                 });
@@ -192,6 +197,8 @@ pub(super) fn validate(
                     return Err(Error::Proposal);
                 }
                 let data = SceneEntity {
+                    components: Default::default(),
+                    gameplay: None,
                     name: parse(&args["name"])?,
                     transform: parse(&args["transform"])?,
                     shape: parse(&args["shape"])?,

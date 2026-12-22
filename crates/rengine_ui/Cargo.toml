@@ -18,5 +18,8 @@ rengine_core.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 glam.workspace = true
+serde.workspace = true
+uuid.workspace = true
 serde_json.workspace = true

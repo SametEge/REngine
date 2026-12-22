@@ -157,6 +157,39 @@ fn modern_discovery_and_schema_lookup_precede_exactly_one_generation() -> TestRe
 }
 
 #[test]
+fn rigging_submits_one_approved_request_using_the_texture_handle() -> TestResult<()> {
+    let request_id = Uuid::new_v4();
+    let tool = Tool::Rig {
+        model: tools::Model::parse("refine:texture-task")?,
+        request_id,
+    };
+    let (result, requests) = exchange(
+        tool,
+        vec![
+            ok(
+                0,
+                json!({"supportedVersions":[VERSION],"capabilities":{"tools":{}}}),
+            ),
+            ok(
+                2,
+                json!({"tools":[{"name":"rig_model","inputSchema":{"properties":{"input_task_id":{},"request_id":{}}}}]}),
+            ),
+            ok(
+                6,
+                json!({"structuredContent":{"task_id":"r1","task_type":"rigging"}}),
+            ),
+        ],
+    )?;
+    assert_eq!(tools::handle(&result?).as_deref(), Some("rigging:r1"));
+    assert_eq!(requests[2].header("mcp-name"), Some("rig_model"));
+    assert_eq!(
+        requests[2].body["params"]["arguments"],
+        json!({"input_task_id":"texture-task","request_id":request_id})
+    );
+    Ok(())
+}
+
+#[test]
 fn legacy_server_uses_the_negotiated_version_then_closes_the_session() -> TestResult<()> {
     let (result, requests) = exchange(
         Tool::Balance,

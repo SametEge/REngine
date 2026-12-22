@@ -71,6 +71,132 @@ fn schemas_are_inline_and_accounts_stay_out_of_the_payload() -> Test {
 }
 
 #[test]
+fn direct_model_controls_are_allowlisted_and_auto_omits_the_parameter() -> Test {
+    use reasoning::Effort::*;
+    let scene = ProjectSnapshot::default();
+    for provider in ALL {
+        let account = test_account(provider);
+        let body = wire::chat_body(&account, "Hi", &scene, &chat::Context::default())?;
+        assert!(body.get("reasoning_effort").is_none() && body.get("output_config").is_none());
+        if provider != Provider::OpenAi {
+            assert_eq!(reasoning::supported(provider, "gpt-5.2"), &[Auto]);
+        }
+    }
+    let mut account = test_account(Provider::OpenAi);
+    for (effort, expected) in [
+        (Low, "low"),
+        (Medium, "medium"),
+        (High, "high"),
+        (Ultra, "xhigh"),
+    ] {
+        let ctx = chat::Context {
+            effort,
+            ..Default::default()
+        };
+        let body = wire::chat_body(&account, "Hi", &scene, &ctx)?;
+        assert_eq!(body["reasoning_effort"], expected);
+        assert_eq!(body["tools"].as_array().map(Vec::len), Some(5));
+    }
+    let ctx = chat::Context {
+        effort: Ultra,
+        ..Default::default()
+    };
+    for model in [
+        "gpt-5.1",
+        "gpt-5.2-custom",
+        "openai/gpt-5.2",
+        "gpt-5-mini",
+        "gpt-5",
+        "gpt-4o",
+    ] {
+        account.model = model.into();
+        assert!(!reasoning::supported(account.provider, model).contains(&Ultra));
+        assert_eq!(
+            wire::chat_body(&account, "Hi", &scene, &ctx),
+            Err(Error::Settings)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn text_only_meter_and_payload_agree_even_with_connected_skills() -> Test {
+    let mut account = test_account(Provider::OpenAi);
+    let scene = ProjectSnapshot::default();
+    for model in ["gpt-5.4-mini", "gpt-6.3-astra"] {
+        account.model = model.into();
+        let mut ctx = chat::Context {
+            effort: reasoning::Effort::Ultra,
+            meshy: true,
+            blender: true,
+            ..Default::default()
+        };
+        let estimate =
+            |ctx: &chat::Context| context::estimate(account.provider, model, "Hi", &scene, ctx);
+        assert_eq!(estimate(&ctx), Err(Error::Settings));
+        assert_eq!(
+            wire::chat_body(&account, "Hi", &scene, &ctx),
+            Err(Error::Settings)
+        );
+        ctx.text_only = true;
+        let usage = estimate(&ctx)?;
+        assert_eq!((usage.loaded, usage.schemas, usage.skills), (0, 0, 0));
+        let body = wire::chat_body(&account, "Hi", &scene, &ctx)?;
+        assert_eq!(body["reasoning_effort"], "xhigh");
+        assert!(body.get("tools").is_none() && body.get("tool_choice").is_none());
+        let text = body["messages"][0]["content"]
+            .as_str()
+            .ok_or("missing instructions")?;
+        assert!(text.contains("text only"));
+        assert_eq!(usage.system, context::tokens(text));
+        assert!(!body.to_string().contains("meshy"));
+        ctx.text_only = false;
+        ctx.effort = reasoning::Effort::Auto;
+        if model == "gpt-5.4-mini" {
+            assert_eq!(estimate(&ctx)?.loaded, 7);
+        } else {
+            assert_eq!(estimate(&ctx), Err(Error::Settings));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn reply_reserve_bounds_apply_to_both_preflight_and_payload() -> Test {
+    use context::Window;
+    let account = test_account(Provider::Compatible);
+    let window = Window::for_model(account.provider, &account.model, Some(1024));
+    assert_eq!(window.with_reply(None), window);
+    assert_eq!(window.with_reply(Some(0)).reply, 256);
+    assert_eq!(window.with_reply(Some(usize::MAX)).reply, 512);
+    assert_eq!(window.with_reply(Some(512)).max_percent(), 50);
+    assert_eq!(
+        Window::for_model(Provider::OpenAi, "gpt-5.2", None)
+            .with_reply(Some(usize::MAX))
+            .reply,
+        8192
+    );
+    let mut ctx = chat::Context {
+        text_only: true,
+        limit: Some(1024),
+        reply: Some(0),
+        ..Default::default()
+    };
+    let scene = ProjectSnapshot::default();
+    let prompt = "a".repeat(1400);
+    let usage = context::estimate(account.provider, &account.model, &prompt, &scene, &ctx)?;
+    assert!((513..=768).contains(&usage.used()));
+    let body = wire::chat_body(&account, &prompt, &scene, &ctx)?;
+    assert_eq!(body["max_tokens"], 256);
+    ctx.reply = Some(usize::MAX);
+    assert_eq!(
+        wire::chat_body(&account, &prompt, &scene, &ctx),
+        Err(Error::ContextFull)
+    );
+    Ok(())
+}
+
+#[test]
 fn aliases_color_space_lighting_and_revision_are_preserved_in_one_batch() -> Test {
     let mut project = ProjectSnapshot::default();
     let update = json!({"tool":"update_transform", "arguments":{"entity":"@rock",
@@ -155,7 +281,12 @@ fn asset_requests_cannot_supply_scripts_paths_or_extra_input() -> Test {
         tools::validate(meshy, &scene, None)?,
         Proposal::Meshy { .. }
     ));
+    let hero = json!([{"tool":"meshy_generate","arguments":{"prompt":"a ranger","playable":true}}]);
+    assert!(
+        matches!(tools::validate(hero,&scene,None)?, Proposal::Character{prompt} if prompt == "a ranger")
+    );
     for invalid in [
+        json!([{"tool":"meshy_generate","arguments":{"prompt":"ranger","playable":"yes"}}]),
         json!([{"tool":"meshy_generate","arguments":{"prompt":"x".repeat(601)}}]),
         json!([{"tool":"meshy_generate","arguments":{"prompt":"barrel","url":"https://example.org"}}]),
         json!([{"tool":"blender_model","arguments":{"shape":"barrel","height":1,"ratio":1,"script":"bad"}}]),
@@ -256,6 +387,29 @@ async fn reply(listener: &TcpListener, method: &str, status: &str, body: &str) -
 }
 
 #[test]
+fn turkish_character_request_uses_the_active_provider_and_returns_only_a_plan() -> Test {
+    Builder::new_current_thread().enable_all().build()?.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let mut account = test_account(Provider::Compatible);
+        account.endpoint=format!("http://{}/v1",listener.local_addr()?);
+        let prompt="oynayabileceğim bir karakter yap";
+        let project=ProjectSnapshot::default();
+        let body=wire::body(&account,prompt,&project,None)?;
+        assert_eq!(body["model"],account.model);
+        assert!(body["messages"][0]["content"].as_str().is_some_and(|s|s.contains("playable=true")));
+        assert!(body["messages"][1]["content"].as_str().is_some_and(|s|s.contains(prompt)));
+        let server=tokio::spawn(async move {
+            let plan=json!({"tool":"meshy_generate","arguments":{"playable":true,"prompt":"Trail robot"}});
+            reply(&listener,"POST /v1/chat/completions ","200 OK",&response(&[plan]).to_string()).await
+        });
+        let proposal=http::propose(&account,prompt,&project,None).await?;
+        server.await??;
+        assert!(matches!(proposal,Proposal::Character{prompt} if prompt=="Trail robot"));
+        Ok(())
+    })
+}
+
+#[test]
 fn loopback_connect_propose_reject_replacement_and_remove() -> Test {
     Builder::new_current_thread()
         .enable_all()
@@ -348,4 +502,151 @@ fn cancelling_pending_verification_leaves_the_vault_empty() -> Test {
             ));
             Ok(())
         })
+}
+
+#[test]
+fn streamed_followup_uses_prior_scene_id_after_selection_changes() -> Test {
+    use chat::{Context, Entry, Role};
+    use rengine_core::{OpBatch, SceneOp};
+    Builder::new_current_thread().enable_all().build()?.block_on(async{
+        let mut scene=ProjectSnapshot::default();
+        let batch:OpBatch=serde_json::from_str(include_str!("../../../../docs/examples/op-batch.json"))?;
+        scene.apply(&batch)?;
+        let gate=*scene.entities().keys().next().ok_or("missing gate")?;
+        let listener=TcpListener::bind("127.0.0.1:0").await?;
+        let mut account=test_account(Provider::Compatible);
+        account.endpoint=format!("http://{}/v1",listener.local_addr()?);
+        let worker=tokio::spawn(async move{
+            for turn in 0..3 {
+                let (socket,_)=listener.accept().await?;
+                let mut stream=BufReader::new(socket);
+                let mut length=0;
+                loop {
+                    let mut line=String::new();
+                    if stream.read_line(&mut line).await?==0 || line=="\r\n"{break}
+                    if let Some(n)=line.to_ascii_lowercase().strip_prefix("content-length: "){
+                        length=n.trim().parse::<usize>().map_err(io::Error::other)?;
+                    }
+                }
+                let mut bytes=vec![0;length];
+                stream.read_exact(&mut bytes).await?;
+                let body:Value=serde_json::from_slice(&bytes)?;
+                assert_eq!(body["stream"],true);
+                let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().ok_or(io::ErrorKind::InvalidData)?)?;
+                let mut packets=vec![];
+                if turn==0 {
+                    assert_eq!(input["scene"]["selected"],json!(gate));
+                    for word in ["Kapı"," seçili."] {
+                        packets.push(json!({"choices":[{"delta":{"content":word}}]}));
+                    }
+                    packets.push(json!({"choices":[{"delta":{},"finish_reason":"stop"}]}));
+                }else{
+                    assert!(input["scene"]["selected"].is_null());
+                    let prior=if turn==1 {
+                        assert_eq!(input["history"][1]["content"],"Kapı seçili.");
+                        &input["history"][0]["objects"][0]["id"]
+                    } else {
+                        assert_eq!(input["history"],json!([]));
+                        assert_eq!(input["memory"]["summary"],"Kapı seçili.");
+                        &input["memory"]["objects"][0]["id"]
+                    };
+                    assert_eq!(prior,&json!(gate));
+                    assert_eq!(input["scene"]["objects"][0]["id"],*prior);
+                    let args=json!({"entity":prior,"base_color":[0,1,0]}).to_string();
+                    packets.push(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"set_material","arguments":&args[..8]}}]}}]}));
+                    packets.push(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":&args[8..]}}]},"finish_reason":"tool_calls"}]}));
+                }
+                let mut socket=stream.into_inner();
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").await?;
+                for packet in packets {
+                    socket.write_all(format!("data: {packet}\r\n\r\n").as_bytes()).await?;
+                }
+                socket.write_all(b"data: [DONE]\n\n").await?;
+            }
+            Ok::<(),io::Error>(())
+        });
+        let mut ctx=Context{scene:true,selected:Some(gate),..Context::default()};
+        let mut parts=Vec::new();
+        let first=http::chat(&account,"Seçili nesne ne?",&scene,&ctx,|s|parts.push(s.to_string())).await?;
+        assert_eq!(parts,["Kapı"," seçili."]);
+        assert!(first.proposal.is_none());
+        ctx.history.push(Entry{provider:account.provider,role:Role::User,title:"You".into(),text:"Seçili nesne ne?".into(),objects:vec![(gate,"Gate placeholder".into())]});
+        ctx.history.push(Entry{provider:account.provider,role:Role::Assistant,title:account.model.clone(),text:first.text,objects:Vec::new()});
+        ctx.selected=None;
+        let second=http::chat(&account,"Onu yeşil yap",&scene,&ctx,|_|{}).await?;
+        assert!(matches!(second.proposal,Some(Proposal::Scene(_))));
+        ctx.summary=Some(context::Summary{
+            provider:account.provider,covered:2,text:ctx.history[1].text.clone(),
+            objects:ctx.history[0].objects.clone(),timestamp:0,automatic:false,remaining:0
+        });
+        ctx.history.clear();
+        let third=http::chat(&account,"Özetten aynı kapıyla devam et",&scene,&ctx,|_|{}).await?;
+        worker.await??;
+        let Some(Proposal::Scene(batch))=third.proposal else{return Err("missing scene edit".into())};
+        assert!(matches!(batch.ops.as_slice(),[SceneOp::SetMaterial{entity,..}] if *entity==gate));
+        assert_eq!(batch.base_revision,scene.revision());
+        scene.apply(&batch)?;
+        assert_eq!(scene.entities()[&gate].color,[0.,1.,0.]);
+        Ok(())
+    })
+}
+
+#[test]
+fn anthropic_stream_holds_tools_until_message_stop() -> Test {
+    let mut stream = stream::Stream::default();
+    let mut result = String::new();
+    let a = Provider::Anthropic;
+    for e in [
+        json!({"type":"message_start"}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Önizleme"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"meshy_generate"}}),
+        json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"prompt\":\"robot\","}}),
+        json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"playable\":true}"}}),
+        json!({"type":"content_block_stop","index":1}),
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use"}}),
+        json!({"type":"message_stop"}),
+    ] {
+        for byte in format!("data: {e}\n\n").bytes() {
+            stream.feed(a, &[byte], SENTINEL, |part| result.push_str(part))?;
+        }
+    }
+    assert_eq!(result, "Önizleme");
+    let calls = wire::calls(a, &stream.finish(a)?)?;
+    assert!(matches!(
+        tools::validate(calls, &ProjectSnapshot::default(), None)?,
+        Proposal::Character { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn incomplete_streams_and_reflected_keys_are_rejected() -> Test {
+    let mut s = stream::Stream::default();
+    let packet = |word: &str| {
+        format!(
+            "data: {}\n\n",
+            json!({"choices":[{"delta":{"content":word}}]})
+        )
+    };
+    let mut shown = String::new();
+    s.feed(
+        Provider::OpenAi,
+        packet("ok secret-sen").as_bytes(),
+        SENTINEL,
+        |p| shown.push_str(p),
+    )?;
+    assert!(
+        s.feed(
+            Provider::OpenAi,
+            packet("tinel-test-only").as_bytes(),
+            SENTINEL,
+            |p| shown.push_str(p)
+        )
+        .is_err()
+    );
+    assert_eq!(shown, "ok ");
+    assert!(s.finish(Provider::OpenAi).is_err());
+    Ok(())
 }

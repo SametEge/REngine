@@ -21,11 +21,19 @@ impl Builder {
         rotation: Quat,
         rgb: u32,
     ) -> EntityUid {
-        let entity = EntityUid::generate();
+        // The built-in project must refer to the same objects after a restart.
+        // Only pre-authored primitives use these IDs. New spawns remain random.
+        let entity = include_str!("pine-ridge.ids")
+            .lines()
+            .nth(self.0.len())
+            .and_then(|id| EntityUid::try_from(id.to_owned()).ok())
+            .unwrap_or_else(EntityUid::generate);
         let [_, r, g, b] = rgb.to_be_bytes();
         self.0.push(SceneOp::SpawnEntity {
             entity,
             data: SceneEntity {
+                components: Default::default(),
+                gameplay: None,
                 name: name.into(),
                 shape,
                 transform: Transform {

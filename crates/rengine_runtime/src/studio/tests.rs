@@ -59,6 +59,44 @@ fn scene_proposal(editor: &EditorSession) -> Result<Reply> {
 }
 
 #[test]
+fn chat_review_follows_ordered_changes_and_records_apply_and_undo() -> Test {
+    let mut editor = EditorSession::starter()?;
+    editor.studio.view.active = Some((Provider::Ollama, "local".into()));
+    let original = editor.project.clone();
+    let Reply::Proposed(base, selected, proposal) = scene_proposal(&editor)? else {
+        return Err(Failure::Missing.into());
+    };
+    editor.receive(Reply::Answer(
+        base,
+        selected,
+        provider::chat::Answer {
+            text: "Review these changes.".into(),
+            proposal: Some(proposal),
+        },
+    ))?;
+    let chat = &editor.studio.view.chat;
+    assert_eq!(editor.project, original);
+    assert_eq!(chat[0].text, "Review these changes.");
+    assert!(chat[1].title.starts_with("Preview"));
+    assert!(chat[1].text.contains("Elevation 12.0°"));
+    assert!(
+        chat[1]
+            .text
+            .contains("[0.100, 0.300, 0.200] › [1.000, 0.000, 0.000]")
+    );
+    editor.dispatch(Request::Accept)?;
+    assert_ne!(editor.project.entities(), original.entities());
+    let applied = &editor.studio.view.chat[2];
+    assert_eq!(applied.title, "Applied to scene");
+    assert_eq!(Some(applied.objects[0].0), selected);
+    editor.action(Action::Undo)?;
+    assert_eq!(editor.project.entities(), original.entities());
+    assert_eq!(editor.project.lighting(), original.lighting());
+    assert_eq!(editor.studio.view.chat[3].text, "Edit undone.");
+    Ok(())
+}
+
+#[test]
 fn preview_is_inert_until_approval_and_history_replays_one_revision() -> Test {
     let mut editor = EditorSession::starter()?;
     let original = editor.project.clone();
@@ -166,7 +204,7 @@ fn late_worker_response_is_ignored_after_cancellation() -> Test {
     editor.studio.start()?;
     editor.studio.launch("Testing…", async {
         tokio::time::sleep(Duration::from_secs(20)).await;
-        Ok(Reply::Balance("stale".into()))
+        Ok(Reply::Balance(Uuid::new_v4(), "stale".into()))
     })?;
     editor.dispatch(Request::Cancel)?;
     editor.poll_studio();

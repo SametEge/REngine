@@ -2,8 +2,11 @@
 
 mod application;
 mod frame;
+mod game;
 mod history;
 mod interaction;
+mod library;
+mod projects;
 mod session;
 mod starter;
 mod studio;

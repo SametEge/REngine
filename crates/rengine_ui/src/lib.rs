@@ -1,20 +1,45 @@
 //! Editor presentation state. GPU texture IDs and selections are local to this view.
 
+pub mod accounts;
 mod assistant;
 mod controls;
+pub mod hub;
+mod locale;
+mod preferences;
+pub mod settings;
+pub use preferences::ChatChoice;
+pub use settings::{ProjectSettings, Settings, UserSettings, safe_model_id};
 mod inspector;
 mod panels;
 mod project;
+/// Height shared by the file list and its native drop target.
+pub fn file_height(h: f32) -> f32 {
+    (h * 0.32).clamp(176., 310.)
+}
 #[cfg(test)]
 mod tests;
 
-pub use assistant::{AssistantView, Request, Review};
+pub use assistant::{AssistantView, Attachments, Meter, Request, Review};
+pub use controls::command_click;
 pub use egui;
 pub use egui_wgpu;
 pub use egui_winit;
-pub use panels::{Action, PanelModel, PanelOutput, Panels};
+pub use locale::localize;
+pub use panels::{
+    Action, Host, MARKER, Notice, PanelModel, PanelOutput, Panels, drop_hint, marker,
+};
 
 use egui_wgpu::wgpu;
+
+/// Transparent Kanat artwork shared by the editor header and native window.
+pub fn app_icon() -> Option<image::RgbaImage> {
+    image::load_from_memory_with_format(
+        include_bytes!("../assets/kanat.png"),
+        image::ImageFormat::Png,
+    )
+    .ok()
+    .map(|image| image.into_rgba8())
+}
 
 /// Native UI resources bound to one window and GPU device.
 pub struct EditorUi {

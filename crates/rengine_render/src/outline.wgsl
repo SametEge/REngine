@@ -21,6 +21,6 @@ fn compose(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
             expanded = max(expanded, textureLoad(color_mask, sample_coord, 0).a);
         }
     }
-    let outline = vec3f(0.35, 1.0, 0.79);
+    let outline = vec3f(0.39, 0.90, 1.0);
     return vec4f(mix(center.rgb, outline, max(0.0, expanded - center.a)), 1.0);
 }

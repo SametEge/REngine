@@ -18,6 +18,7 @@ fn shaders_validate_without_a_graphics_device() -> Result<(), Box<dyn Error>> {
 
 fn cube() -> Instance {
     Instance {
+        texture: None,
         shape: Shape::Cube,
         transform: Transform {
             translation: [0.0, 0.5, 0.0],
@@ -162,8 +163,8 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
     assert!(
         pixels
             .clone()
-            .any(|pixel| pixel[0] < 120 && pixel[1] > 225 && pixel[2] > 155),
-        "expected a mint selection edge"
+            .any(|pixel| pixel[0] < 120 && pixel[1] > 220 && pixel[2] > 245),
+        "expected a cyan selection edge"
     );
 
     let id = EntityUid::generate();
@@ -195,6 +196,21 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         "expected green GLB texture, got {lit:?}"
     );
     device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let override_id = EntityUid::generate();
+    renderer.sync_images(
+        &device,
+        &queue,
+        &BTreeMap::from([(override_id, (1, 1, vec![255, 0, 0, 255]))]),
+    );
+    instance.texture = Some(override_id);
+    let custom = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let red = custom.as_chunks::<4>().0[center];
+    assert!(
+        red[0] > 235 && red[1] < 10 && red[2] < 10,
+        "expected red material override, got {red:?}"
+    );
+    instance.texture = None;
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
     renderer.set_lighting(Lighting {
         illuminance_lux: 0.,
         ..sun
@@ -211,6 +227,51 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         renderer.prepare(&device, &queue, &[instance]),
         Err(RenderError::MissingModel)
     ));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a native graphics adapter"]
+fn native_gpu_character() -> Result<(), Box<dyn Error>> {
+    let gpu = wgpu::Instance::default();
+    let adapter = pollster::block_on(gpu.request_adapter(&Default::default()))?;
+    eprintln!("Testing animated player on {}", adapter.get_info().name);
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut renderer = SceneRenderer::new(&device, 128, 128)?;
+    let camera = glam::camera::rh::proj::directx::perspective(0.75, 1., 0.1, 80.)
+        * glam::camera::rh::view::look_at_mat4(Vec3::new(1.6, 1.2, 2.7), Vec3::Y * 0.875, Vec3::Y);
+    let model = Model::character_from_glb(include_bytes!(
+        "../../rengine_assets/tests/fixtures/trail-bot.glb"
+    ))?;
+    let mut instance = cube();
+    let id = EntityUid::generate();
+    instance.shape = Shape::Mesh(id);
+    instance.transform.translation = [0., 0.875, 0.];
+    instance.transform.scale = model.size();
+    instance.selected = false;
+    instance.color = [1.; 3];
+    renderer.sync_models(&device, &queue, &BTreeMap::from([(id, Arc::new(model))]))?;
+    let mut state = rengine_assets::Locomotion::default();
+    renderer.animate(&queue, id, state)?;
+    let mut previous = readback(&mut renderer, &device, &queue, camera, instance)?;
+    for speed in [1.6, 4.2, 0.] {
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        for _ in 0..14 {
+            state.advance(1. / 60., speed, false);
+        }
+        renderer.animate(&queue, id, state)?;
+        let current = readback(&mut renderer, &device, &queue, camera, instance)?;
+        let changed = previous
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(current.as_chunks::<4>().0.iter())
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(changed > 100, "only {changed} pixels changed");
+        previous = current;
+    }
     Ok(())
 }
 

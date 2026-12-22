@@ -1,4 +1,4 @@
-//! Checked, in-memory reader for self-contained static glTF 2.0 triangle assets.
+//! Checked, in-memory reader for self-contained glTF 2.0 triangle assets.
 //! There is no URI resolver and no automatic loading of extensions or plugins.
 
 use std::io::Cursor;
@@ -33,6 +33,8 @@ pub(super) struct Document {
     pub scenes: Vec<Scene>,
     pub nodes: Vec<Node>,
     pub meshes: Vec<Mesh>,
+    #[serde(default)]
+    pub skins: Vec<Skin>,
     #[serde(default)]
     materials: Vec<Material>,
     #[serde(default)]
@@ -86,7 +88,15 @@ pub(super) struct Scene {
 }
 
 #[derive(Deserialize)]
+pub(super) struct Skin {
+    pub joints: Vec<usize>,
+    #[serde(rename = "inverseBindMatrices")]
+    pub inverse: usize,
+}
+
+#[derive(Deserialize)]
 pub(super) struct Node {
+    pub name: Option<String>,
     pub mesh: Option<usize>,
     #[serde(default)]
     pub children: Vec<usize>,
@@ -94,14 +104,11 @@ pub(super) struct Node {
     rotation: Option<[f32; 4]>,
     translation: Option<[f32; 3]>,
     scale: Option<[f32; 3]>,
-    skin: Option<usize>,
+    pub skin: Option<usize>,
 }
 
 impl Node {
     pub fn transform(&self) -> Result<Mat4> {
-        if self.skin.is_some() {
-            return Err(Unsupported);
-        }
         if let Some(m) = self.matrix {
             if self.rotation.is_some()
                 || self.translation.is_some()
@@ -141,6 +148,12 @@ pub(super) struct Primitive {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(super) struct Attributes {
     pub position: usize,
+    #[serde(rename = "JOINTS_0")]
+    pub joints: Option<usize>,
+    #[serde(rename = "WEIGHTS_0")]
+    pub weights: Option<usize>,
+    #[serde(rename = "WEIGHTS_1")]
+    pub extra_weights: Option<usize>,
     pub normal: Option<usize>,
     #[serde(rename = "TEXCOORD_0")]
     pub uv: Option<usize>,
@@ -300,17 +313,25 @@ impl Document {
     pub fn stream<'a>(&self, bin: &'a [u8], index: usize, kind: Kind) -> Result<Stream<'a>> {
         let a = self.accessors.get(index).ok_or(Invalid)?;
         let indexed = matches!(kind, Kind::Index);
+        let joints = matches!(kind, Kind::Joints);
         let component = match (a.component_type, a.normalized) {
             (5121, true) => Component::Byte,
             (5123, true) => Component::Short,
             (5126, false) => Component::Float,
-            (5121, false) if indexed => Component::Byte,
-            (5123, false) if indexed => Component::Short,
+            (5121, false) if indexed || joints => Component::Byte,
+            (5123, false) if indexed || joints => Component::Short,
             (5125, false) if indexed => Component::Int,
             _ => return Err(Unsupported),
         };
         let channels = match (kind, a.kind.as_str()) {
             (Kind::Index, "SCALAR") if !a.normalized && component != Component::Float => 1,
+            (Kind::Joints, "VEC4")
+                if !a.normalized && matches!(component, Component::Byte | Component::Short) =>
+            {
+                4
+            }
+            (Kind::Weights, "VEC4") => 4,
+            (Kind::Matrix, "MAT4") if component == Component::Float => 16,
             (Kind::Vector, "VEC3") if component == Component::Float => 3,
             (Kind::Uv, "VEC2") => 2,
             (Kind::Color, "VEC3") => 3,
@@ -354,6 +375,9 @@ impl Document {
 }
 
 pub(super) enum Kind {
+    Joints,
+    Weights,
+    Matrix,
     Vector,
     Color,
     Uv,
@@ -391,6 +415,22 @@ impl Stream<'_> {
             return Err(Invalid);
         }
         self.bytes.get(index * self.stride..).ok_or(Invalid)
+    }
+
+    pub fn joints(&self, index: usize) -> Result<[usize; 4]> {
+        let mut row = self.row(index)?;
+        let mut indices = [0; 4];
+        for k in &mut indices {
+            *k = match self.component {
+                Component::Byte => usize::from(*row.first().ok_or(Invalid)?),
+                Component::Short => {
+                    usize::from(u16::from_le_bytes(*row.first_chunk().ok_or(Invalid)?))
+                }
+                _ => return Err(Invalid),
+            };
+            row = row.get(self.component.width()..).ok_or(Invalid)?;
+        }
+        Ok(indices)
     }
 
     pub fn index(&self, index: usize) -> Result<u32> {

@@ -6,11 +6,11 @@ use std::{
 };
 
 use rengine_render::wgpu;
-use rengine_ui::Panels;
+use rengine_ui::{Notice, Panels};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
-    event::WindowEvent,
+    event::{DeviceEvent, DeviceId, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
@@ -19,6 +19,25 @@ use crate::{
     EditorError, EditorSession,
     frame::{Frame, Gpu},
 };
+
+mod capture;
+use capture::{Capture, Motion, Pointer};
+
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+/// Keep drawing briefly after input so that hover and drop feedback can settle
+/// while another application owns the keyboard.
+const LINGER: Duration = Duration::from_millis(400);
+/// Refresh interval for remote work in a background window.
+const BACKGROUND: Duration = Duration::from_millis(100);
+
+/// When to draw again without another input event.
+fn next_draw(next_frame: Instant, animated: bool, waiting: bool) -> Option<Instant> {
+    if animated {
+        Some(next_frame)
+    } else {
+        waiting.then(|| next_frame + BACKGROUND)
+    }
+}
 
 enum WindowState {
     Suspended,
@@ -34,20 +53,44 @@ enum UserEvent {
 }
 
 struct Desktop {
+    capture: Capture<Window>,
+    motion: Motion<DeviceId>,
+    pointer: Pointer,
     state: WindowState,
     session: EditorSession,
     panels: Panels,
     proxy: EventLoopProxy<UserEvent>,
     error: Option<EditorError>,
+    title: String,
     next_frame: Instant,
+    awake_until: Instant,
 }
 
 impl Desktop {
     fn open(&mut self, events: &ActiveEventLoop) -> Result<(), EditorError> {
         let mut attributes = Window::default_attributes()
-            .with_title("Pine Ridge  ·  REngine")
+            .with_title("REngine")
+            .with_theme(Some(winit::window::Theme::Dark))
             .with_inner_size(LogicalSize::new(1360., 800.))
             .with_min_inner_size(LogicalSize::new(900., 540.));
+        #[cfg(target_os = "windows")]
+        {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            let scale = events.primary_monitor().map_or(1., |m| m.scale_factor());
+            let icon = |size: f64| {
+                let pixels = LogicalSize::new(size, size).to_physical(scale);
+                winit::window::Icon::from_resource(1, Some(pixels)).ok()
+            };
+            attributes = attributes
+                .with_window_icon(icon(16.))
+                .with_taskbar_icon(icon(32.));
+        }
+        #[cfg(not(target_os = "windows"))]
+        if let Some(image) = rengine_ui::app_icon() {
+            let (width, height) = image.dimensions();
+            let icon = winit::window::Icon::from_rgba(image.into_raw(), width, height);
+            attributes = attributes.with_window_icon(icon.ok());
+        }
         if let Some(monitor) = events.primary_monitor() {
             let scale = monitor.scale_factor();
             let screen = monitor.size().to_logical::<f64>(scale);
@@ -65,6 +108,10 @@ impl Desktop {
         }
         let window = Arc::new(events.create_window(attributes)?);
         Self::start_graphics(&window, self.proxy.clone())?;
+        #[cfg(windows)]
+        {
+            self.session.window = Some(window.clone());
+        }
         self.state = WindowState::Active {
             window,
             frame: None,
@@ -92,6 +139,7 @@ impl Desktop {
     }
 
     fn fail(&mut self, events: &ActiveEventLoop, error: EditorError) {
+        self.capture.release();
         self.error = Some(error);
         events.exit();
     }
@@ -106,7 +154,37 @@ impl ApplicationHandler<UserEvent> for Desktop {
         }
     }
 
+    fn device_event(&mut self, _: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        let DeviceEvent::MouseMotion { delta } = event else {
+            return;
+        };
+        if !self.capture.active() {
+            self.motion.clear();
+            return;
+        }
+        if let WindowState::Active {
+            window,
+            frame: Some(frame),
+            occluded: false,
+        } = &mut self.state
+            && window.has_focus()
+            && let Some(delta) = self.motion.relative(device, delta, || {
+                window
+                    .current_monitor()
+                    .map_or((1920., 1080.), |m| m.size().into())
+            })
+        {
+            frame.ui.input.on_mouse_motion(delta);
+        }
+    }
+
     fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.capture.release();
+        self.session.camera.fly = false;
+        #[cfg(windows)]
+        {
+            self.session.window = None;
+        }
         self.state = WindowState::Suspended;
         events.set_control_flow(ControlFlow::Wait);
     }
@@ -141,16 +219,40 @@ impl ApplicationHandler<UserEvent> for Desktop {
         if window.id() != id {
             return;
         }
+        if matches!(
+            event,
+            WindowEvent::Focused(false)
+                | WindowEvent::Occluded(true)
+                | WindowEvent::CloseRequested
+                | WindowEvent::Destroyed
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::DroppedFile(_)
+        ) || matches!(&event,WindowEvent::Resized(size) if size.width==0||size.height==0)
+        {
+            // Focus loss or minimization need not be followed by another frame.
+            self.session.camera.fly = false;
+            self.capture.release();
+        }
         // These transitions must run even during setup or when a widget owns keyboard focus.
         match event {
+            WindowEvent::CloseRequested if !self.session.request_exit() => {
+                window.request_redraw();
+                return;
+            }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
                 events.exit();
                 return;
             }
             WindowEvent::Occluded(value) => *occluded = value,
+            // Without the focus Ctrl+Z would still undo the last file operation in Explorer.
+            WindowEvent::DroppedFile(_) => window.focus_window(),
             _ => {}
         }
+        let missing = self.pointer.missing_move(&event);
         let Some(active) = frame.as_mut() else { return };
+        if let Some(moved) = missing {
+            let _ = active.ui.input.on_window_event(window, &moved);
+        }
         let response = active.ui.input.on_window_event(window, &event);
         match event {
             WindowEvent::Resized(size) => active.resize(size),
@@ -159,9 +261,47 @@ impl ApplicationHandler<UserEvent> for Desktop {
             WindowEvent::RedrawRequested if !*occluded && active.drawable() => {
                 let start = Instant::now();
                 match active.draw(window, &mut self.session, &mut self.panels) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        let wanted = self.session.camera.fly
+                            && window.has_focus()
+                            && self.session.files.view.screen == rengine_ui::hub::Screen::Editor;
+                        if !wanted {
+                            self.capture.release();
+                            self.session.camera.fly = false;
+                        } else if !self.capture.acquire(window) {
+                            self.session.camera.fly = false;
+                            self.session.message =
+                                Some(Notice::error("Could not capture the mouse. Fly is off."));
+                        }
+                        if self.session.files.exit {
+                            self.capture.release();
+                            events.exit();
+                            return;
+                        }
+                        let v = &self.session.files.view;
+                        let turkish = self.session.turkish();
+                        let title = match v.screen {
+                            rengine_ui::hub::Screen::Welcome if turkish => {
+                                "REngine · Hoş geldin".into()
+                            }
+                            rengine_ui::hub::Screen::Welcome => "REngine · Welcome".into(),
+                            rengine_ui::hub::Screen::Center if turkish => {
+                                "REngine · Proje Merkezi".into()
+                            }
+                            rengine_ui::hub::Screen::Center => "REngine · Project Center".into(),
+                            _ => {
+                                format!("{}{} · REngine", v.name(), if v.dirty { " *" } else { "" })
+                            }
+                        };
+                        if self.title != title {
+                            window.set_title(&title);
+                            self.title = title;
+                        }
+                    }
                     Err(EditorError::Surface(wgpu::SurfaceError::Lost)) => {
                         // A new surface may require a different adapter, format and egui pipeline.
+                        self.capture.release();
+                        self.session.camera.fly = false;
                         *frame = None;
                         if let Err(error) = Self::start_graphics(window, self.proxy.clone()) {
                             self.fail(events, error);
@@ -173,31 +313,40 @@ impl ApplicationHandler<UserEvent> for Desktop {
                         return;
                     }
                 }
-                self.next_frame = start + Duration::from_nanos(1_000_000_000 / 60);
+                self.next_frame = start + FRAME;
             }
-            _ if response.repaint && !*occluded => window.request_redraw(),
+            WindowEvent::RedrawRequested => {}
+            _ if response.repaint && !*occluded => {
+                self.awake_until = Instant::now() + LINGER;
+                window.request_redraw();
+            }
             _ => {}
         }
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let mut due = None;
         if let WindowState::Active {
             window,
             frame: Some(frame),
             occluded: false,
         } = &self.state
             && frame.drawable()
-            && (window.has_focus() || self.session.play.is_some())
         {
-            if Instant::now() >= self.next_frame {
+            let now = Instant::now();
+            let context = frame.ui.input.egui_ctx();
+            let animated = window.has_focus()
+                || now < self.awake_until
+                || self.session.play.is_some()
+                || self.session.files.view.importing
+                || !context.input(|i| i.raw.hovered_files.is_empty());
+            due = next_draw(self.next_frame, animated, self.session.studio.view.busy);
+            if due.is_some_and(|at| now >= at) {
                 window.request_redraw();
-                events.set_control_flow(ControlFlow::Wait);
-            } else {
-                events.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
+                due = None;
             }
-        } else {
-            events.set_control_flow(ControlFlow::Wait);
         }
+        events.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
 
@@ -205,14 +354,35 @@ impl ApplicationHandler<UserEvent> for Desktop {
 pub fn run() -> Result<(), EditorError> {
     let events = EventLoop::<UserEvent>::with_user_event().build()?;
     let mut desktop = Desktop {
+        capture: Capture::default(),
+        motion: Motion::default(),
+        pointer: Pointer::default(),
         state: WindowState::Suspended,
         session: EditorSession::starter()?,
         panels: Panels::default(),
         proxy: events.create_proxy(),
         error: None,
+        title: String::new(),
         next_frame: Instant::now(),
+        awake_until: Instant::now(),
     };
     desktop.session.studio.start()?;
+    desktop.session.start_projects();
+    desktop.session.grid = desktop.session.studio.view.settings.project.grid;
     events.run_app(&mut desktop)?;
     desktop.error.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_background_window_draws_for_local_work_and_rests_otherwise() {
+        let next = Instant::now();
+        assert_eq!(next_draw(next, true, false), Some(next));
+        assert_eq!(next_draw(next, true, true), Some(next));
+        assert_eq!(next_draw(next, false, true), Some(next + BACKGROUND));
+        assert_eq!(next_draw(next, false, false), None);
+    }
 }

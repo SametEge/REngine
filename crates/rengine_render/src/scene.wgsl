@@ -117,8 +117,8 @@ fn lines(uv: vec2f, footprint: vec2f, spacing: f32) -> f32 {
 @fragment
 fn sky_fragment(v: SkyVertex) -> @location(0) vec4f {
     let p = v.ndc;
-    let gradient = mix(vec3f(0.105, 0.128, 0.166), vec3f(0.20, 0.249, 0.30), 0.5 + 0.5 * p.y);
-    let bg = gradient + vec3f(0.02, 0.026, 0.033) * (1.0 - dot(p, p));
+    let gradient = mix(vec3f(0.084, 0.108, 0.17), vec3f(0.155, 0.223, 0.326), 0.5 + 0.5 * p.y);
+    let bg = gradient + vec3f(0.02, 0.032, 0.044) * (1.0 - dot(p, p));
     let near = frame.inverse_view_projection * vec4f(p, 0.0, 1.0);
     let mid = frame.inverse_view_projection * vec4f(p, 0.5, 1.0);
     let origin = near.xyz / near.w;
@@ -132,7 +132,7 @@ fn sky_fragment(v: SkyVertex) -> @location(0) vec4f {
     let fine = lines(uv, pixel, spacing);
     let coarse = lines(uv, pixel, spacing * 2.0);
     let major = lines(uv, pixel, 4.0 * spacing);
-    let grid = 0.085 * mix(fine, coarse, fract(lod)) + 0.04 * major;
+    let grid = vec3f(0.78, 0.9, 1.0) * (0.079 * mix(fine, coarse, fract(lod)) + 0.045 * major);
     let axes = 1.0 - smoothstep(vec2f(0.0), vec2f(1.3), abs(uv) / pixel);
     let axis_color = axes.x * vec3f(0.012, 0.12, 0.25) + axes.y * vec3f(0.28, 0.04, 0.04);
     let fade = smoothstep(0.015, 0.26, abs(ray.y)) * (1.0 - smoothstep(50.0, 160.0, t));

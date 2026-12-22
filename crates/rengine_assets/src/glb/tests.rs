@@ -25,6 +25,68 @@ fn pack(document: &Value, bin: &[u8]) -> Vec<u8> {
     bytes
 }
 
+fn bot() -> Result<(Value, Vec<u8>), Box<dyn std::error::Error>> {
+    let raw = include_bytes!("../../tests/fixtures/trail-bot.glb");
+    let mut rest = &raw[12..];
+    let doc = serde_json::from_slice(super::chunk(&mut rest, b"JSON")?)?;
+    Ok((doc, super::chunk(&mut rest, b"BIN\0")?.to_vec()))
+}
+
+#[test]
+fn reject_bad_skin_indices_weights_bind_and_cycles() -> Result<(), Box<dyn std::error::Error>> {
+    let (doc, bin) = bot()?;
+    for (index, value) in [(2, 250), (3, 0)] {
+        let mut bad = bin.clone();
+        let offset = doc["bufferViews"][index]["byteOffset"]
+            .as_u64()
+            .ok_or(ModelError::Invalid)? as usize;
+        bad[offset] = value;
+        assert!(Model::character_from_glb(&pack(&doc, &bad)).is_err());
+    }
+    for (path, replacement) in [
+        ("/skins/0/joints/1", json!(1)),
+        ("/skins/0/inverseBindMatrices", json!(0)),
+        ("/nodes/1/children/0", json!(1)),
+        ("/meshes/0/primitives/0/material", Value::Null),
+        ("/nodes/3/name", json!("unknown")),
+    ] {
+        let mut bad = doc.clone();
+        *bad.pointer_mut(path).ok_or(ModelError::Invalid)? = replacement;
+        assert!(Model::character_from_glb(&pack(&bad, &bin)).is_err());
+    }
+    assert!(Model::from_glb(&pack(&doc, &bin)).is_err());
+    Ok(())
+}
+
+#[test]
+fn unrigged_textured_biped_uses_local_skin_and_loops() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut doc, bin) = bot()?;
+    doc["skins"] = json!([]);
+    doc["nodes"] = json!([{"mesh":0}]);
+    doc["scenes"][0]["nodes"] = json!([0]);
+    doc["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION":0,"TEXCOORD_0":1});
+    let model = Model::character_from_glb(&pack(&doc, &bin))?;
+    let mut pose = crate::Locomotion::default();
+    let mut vertices = Vec::new();
+    for i in 0..180 {
+        pose.advance(1. / 60., if i < 120 { 1.6 } else { 4.2 }, false);
+        model.animate(pose, &mut vertices);
+        assert_eq!(vertices.len(), model.vertices().len());
+        assert!(
+            vertices
+                .iter()
+                .all(|v| v.position.iter().all(|n| n.is_finite()))
+        );
+    }
+    assert!(
+        vertices
+            .iter()
+            .zip(model.vertices())
+            .any(|(a, b)| a.position != b.position)
+    );
+    Ok(())
+}
+
 fn quad() -> (Value, Vec<u8>) {
     let xyz_uv = [
         [0_f32, 0., 0., 0., 1.],

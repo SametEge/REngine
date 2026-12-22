@@ -15,7 +15,7 @@ rengine_core.workspace = true
 keyring.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] }
 
 base64 = "0.23"
 getrandom = "0.4"
@@ -26,3 +26,4 @@ serde.workspace = true
 uuid.workspace = true
 jsonschema.workspace = true
 serde_json.workspace = true
+chrono = { version = "0.4.42", default-features = false, features = ["clock"] }

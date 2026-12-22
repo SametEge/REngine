@@ -16,8 +16,15 @@ use uuid::Uuid;
 
 use crate::{EditorError, EditorSession, interaction::Camera, starter};
 
+mod accounts;
+mod character;
+mod chat;
+mod context;
+mod preferences;
+mod settings;
 #[cfg(test)]
 mod tests;
+use character::Build;
 
 #[derive(Debug, Error)]
 enum Failure {
@@ -39,6 +46,18 @@ enum Failure {
     Stale,
     #[error("Meshy prompts must be between 1 and 600 characters.")]
     Prompt,
+    #[error("Cannot read or save the local character job. Check the character storage directory.")]
+    Storage,
+    #[error(
+        "Character step failed. Resume in AI Account › Meshy, or choose Local rig after texturing."
+    )]
+    CharacterTask,
+    #[error("No clear ground for a player. Clear some space and resume the saved character.")]
+    NoSpawn,
+    #[error("That player is already in the scene. Use Redo to restore an undone player.")]
+    Duplicate,
+    #[error("{0}")]
+    Context(&'static str),
     #[error("No staged action is available.")]
     Missing,
 }
@@ -51,15 +70,22 @@ struct Job {
 }
 
 enum Reply {
+    Discovered(Uuid, Vec<String>),
+    SignedIn(Box<provider::profiles::Profile>, Vec<String>),
+    Profile(Box<accounts::Checked>),
+    Removed(Uuid),
+    Measured(Box<accounts::Turn>),
     Account(Provider, String),
-    Forgotten(Provider),
-    Balance(String),
+    Balance(Uuid, String),
     Disconnected,
     Library(Vec<(String, String)>),
     Started(String, bool),
     Progress(Task),
     Blender(String),
+    Answer(u64, Option<EntityUid>, provider::chat::Answer),
     Proposed(u64, Option<EntityUid>, Proposal),
+    Character(Box<Build>),
+    CharacterFailed(Box<Build>),
     Model(u64, Imported),
 }
 
@@ -67,6 +93,7 @@ struct Imported {
     name: String,
     model: Arc<Model>,
     bytes: Arc<Vec<u8>>,
+    character: Option<Box<Build>>,
 }
 
 impl Imported {
@@ -75,6 +102,7 @@ impl Imported {
             name,
             model: Arc::new(Model::from_glb(&bytes)?),
             bytes: Arc::new(bytes),
+            character: None,
         })
     }
 }
@@ -90,9 +118,13 @@ struct Preview {
     selected: Option<EntityUid>,
     batch: OpBatch,
     camera: Camera,
+    character: Option<Box<Build>>,
 }
 
 enum Pending {
+    Resume(Uuid, Uuid),
+    Share(preferences::Share),
+    Character(Box<Build>),
     Apply(Box<Preview>),
     Restage(Imported),
     Charge(Paid, Uuid),
@@ -103,15 +135,23 @@ enum Pending {
 #[derive(Default)]
 pub(super) struct Studio {
     pub view: AssistantView,
+    project_key: String,
+    conversation: chat::Conversation,
+    accounts: accounts::State,
+    verified: Vec<(Provider, String)>,
+    pub(super) unsent: Option<String>,
+    pub(super) character_dir: Option<std::path::PathBuf>,
+    jobs: Vec<Uuid>,
     runtime: Option<Runtime>,
     job: Option<Job>,
     pending: Option<Pending>,
     retry: Option<(Paid, Uuid)>,
+    meshy_owner: Option<Uuid>,
     task: Option<String>,
     untextured: bool,
     library: Vec<String>,
     pub models: BTreeMap<EntityUid, Arc<Model>>,
-    blobs: BTreeMap<EntityUid, Arc<Vec<u8>>>,
+    pub(super) blobs: BTreeMap<EntityUid, Arc<Vec<u8>>>,
 }
 
 impl Drop for Studio {
@@ -125,6 +165,11 @@ impl Drop for Studio {
 
 impl Studio {
     pub fn start(&mut self) -> std::result::Result<(), EditorError> {
+        self.init_characters();
+        // No project transcript or suspended request belongs to the welcome screen.
+        // switch_project loads both once the scene has been validated.
+        self.load_preferences();
+        self.load_profiles();
         self.runtime = Some(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
@@ -137,6 +182,23 @@ impl Studio {
         Ok(())
     }
 
+    pub(super) fn switch_project(&mut self, key: &str) {
+        let active = self.view.accounts.selected().cloned();
+        self.init_chat(key);
+        self.load_preferences();
+        if let Some(row) = active
+            && self.view.choice.is_none()
+            && self.view.active.is_none()
+        {
+            self.view.accounts.active = Some(row.id);
+            let _ = self.verified_model(row.provider, row.model);
+        }
+        self.restore_wait();
+        self.view.message.clear();
+        self.view.error = false;
+        self.view.account_feedback = false;
+        self.unsent = None;
+    }
     pub fn active(&self) -> bool {
         self.job.is_some() || self.pending.is_some()
     }
@@ -161,6 +223,8 @@ impl Studio {
         if let Some(job) = self.job.take() {
             job.handle.abort();
         }
+        self.conversation.receiver = None;
+        self.view.stream.clear();
         self.view.busy = false;
         self.view.tracking = false;
     }
@@ -172,8 +236,9 @@ impl Studio {
     ) -> Result<()> {
         let runtime = self.runtime.as_ref().ok_or(Failure::Worker)?;
         let (tx, result) = oneshot::channel();
+        let owner = self.meshy_owner;
         let handle = runtime.spawn(async move {
-            let _ = tx.send(work.await);
+            let _ = tx.send(meshy::bound(owner, work).await);
         });
         self.job = Some(Job { handle, result });
         self.view.message = label.into();
@@ -183,6 +248,12 @@ impl Studio {
     }
 
     fn review(&mut self, pending: Pending, title: &str, detail: String, confirm: &'static str) {
+        let kind = if matches!(pending, Pending::Apply(_)) {
+            "Preview"
+        } else {
+            "Review"
+        };
+        self.record_tool(&format!("{kind} · {title}"), &detail, Vec::new());
         self.view.review = Some(Review {
             title: title.into(),
             detail,
@@ -198,6 +269,7 @@ impl Studio {
     }
 
     fn clear_meshy(&mut self) {
+        self.meshy_owner = None;
         self.task = None;
         self.retry = None;
         self.library.clear();
@@ -258,6 +330,15 @@ impl Studio {
 
 impl EditorSession {
     pub(super) fn poll_studio(&mut self) {
+        self.studio.poll_models();
+        if self.files.view.screen == rengine_ui::hub::Screen::Editor {
+            self.check_clock();
+        }
+        if let Some(rx) = &self.studio.conversation.receiver {
+            for part in rx.try_iter() {
+                self.studio.view.stream.push_str(&part);
+            }
+        }
         let Some(job) = &mut self.studio.job else {
             return;
         };
@@ -276,8 +357,8 @@ impl EditorSession {
         if matches!(err, Failure::Meshy(MeshyError::SignIn | MeshyError::Revoke)) {
             self.studio.clear_meshy();
         }
-        if matches!(err, Failure::Provider(provider::Error::Disconnected)) {
-            self.studio.view.active = None;
+        if !self.studio.view.account_feedback {
+            self.studio.notice("Request failed", &err.to_string());
         }
         self.studio.view.message = err.to_string();
         self.studio.view.error = true;
@@ -287,10 +368,18 @@ impl EditorSession {
         if self.play.is_some() {
             return;
         }
+        if let Request::Profiles(rengine_ui::accounts::Command::Models(id)) = request {
+            self.studio.fetch_models(id);
+            return;
+        }
         self.studio.view.error = false;
         self.studio.view.account_feedback = matches!(
             request,
-            Request::Connect(_)
+            Request::Connect(..)
+                | Request::Discover(..)
+                | Request::Profiles(_)
+                | Request::SelectModel(..)
+                | Request::UseSaved(..)
                 | Request::Check(_)
                 | Request::Forget(_)
                 | Request::Library
@@ -306,15 +395,38 @@ impl EditorSession {
 
     fn dispatch(&mut self, request: Request) -> Result<()> {
         let s = &mut self.studio;
+        s.check_skill(&request)?;
         match request {
             Request::Cancel => {
                 let tracking = s.view.tracking;
+                let chatting = s.conversation.receiver.is_some();
+                if chatting && !s.view.stream.is_empty() {
+                    s.notice("Stopped", &s.view.stream.clone());
+                }
+                let review = s.pending.is_some();
                 s.stop_job();
-                if let Some(Pending::Apply(p)) = s.pending.take() {
-                    self.camera = p.camera;
+                match s.pending.take() {
+                    Some(Pending::Resume(..)) => {
+                        s.view.review = None;
+                        s.view.message = "Message still waiting. Nothing sent.".into();
+                        return Ok(());
+                    }
+                    Some(Pending::Share(share)) => {
+                        s.unsent = Some(share.prompt);
+                        s.view.review = None;
+                        s.view.message = "Nothing sent. Draft restored.".into();
+                        return Ok(());
+                    }
+                    Some(Pending::Apply(p)) => self.camera = p.camera,
+                    _ => {}
                 }
                 s.view.review = None;
-                s.view.message = if tracking {
+                if review {
+                    s.record_tool("Dismissed", "No scene changes applied.", Vec::new());
+                }
+                s.view.message = if chatting {
+                    "Response stopped. Edit or retry your message."
+                } else if tracking {
                     "Stopped tracking. Meshy may still charge credits or count a download. See Meshy setup."
                 } else {
                     "Dismissed. No changes applied to the scene."
@@ -325,46 +437,76 @@ impl EditorSession {
             Request::Accept if s.job.is_none() => self.accept(),
             _ if s.active() => Err(Failure::Missing),
             Request::Accept => Err(Failure::Missing),
-            Request::Connect(account) => {
-                s.launch("Testing account and saving locally…", async move {
-                    let p = account.provider;
-                    let m = account.model.trim().to_owned();
-                    provider::connect(account).await?;
-                    Ok(Reply::Account(p, m))
-                })
+            Request::RevokeShare(p) => {
+                s.view.shared.retain(|slot| *slot != p);
+                Ok(())
             }
-            Request::Check(p) => s.launch("Checking saved account…", async move {
-                Ok(Reply::Account(p, provider::check(p).await?))
-            }),
-            Request::Forget(p) => s.launch("Removing local account…", async move {
-                provider::disconnect(p).await?;
-                Ok(Reply::Forgotten(p))
-            }),
-            Request::Ask(text) => {
-                let p = s
-                    .view
-                    .active
-                    .as_ref()
-                    .ok_or(provider::Error::Disconnected)?
-                    .0;
-                let scene = self.project.clone();
-                let selected = self.selected;
-                s.launch("Preparing a scene proposal…", async move {
-                    Ok(Reply::Proposed(
-                        scene.revision(),
-                        selected,
-                        provider::propose(p, &text, &scene, selected).await?,
-                    ))
-                })
+            Request::SaveSettings(settings) => self.apply_preferences(settings),
+            Request::Language(turkish) => {
+                s.set_language(turkish);
+                Ok(())
             }
+            Request::Effort(level) => s.select_effort(level),
+            Request::FollowProject => {
+                s.view.choice = None;
+                s.restore_choice();
+                s.save_chat();
+                Ok(())
+            }
+            Request::Profiles(command) => self.profile_command(command),
+            Request::Discover(id, account) => s.launch("Loading models…", async move {
+                Ok(Reply::Discovered(id, provider::discover(account).await?))
+            }),
+            Request::Connect(name, account) => s.add_profile(name, account),
+            Request::Check(p) => s.original(p),
+            Request::Forget(p) => s.forget_original(p),
+            Request::SelectModel(_, ref m) | Request::UseSaved(_, ref m)
+                if !rengine_ui::safe_model_id(m) =>
+            {
+                Err(provider::Error::Settings.into())
+            }
+            Request::UseSaved(p, m) => s.use_saved(p, m),
+            Request::SelectModel(p, m)
+                if s.view.accounts.rows.iter().any(|row| row.provider == p) =>
+            {
+                s.use_saved(p, m)
+            }
+            Request::SelectModel(p, m) if s.verified.contains(&(p, m.clone())) => {
+                self.receive(Reply::Account(p, m))
+            }
+            Request::SelectModel(p, m) if !s.verified.iter().any(|(slot, _)| *slot == p) => {
+                s.view.choice = Some(rengine_ui::ChatChoice {
+                    provider: p,
+                    model: m,
+                    effort: Default::default(),
+                });
+                s.restore_choice();
+                s.save_chat();
+                s.view.message = if s.view.settings.user.turkish {
+                    "Mesaj göndermek için seçtiğiniz hesabı bağlayın."
+                } else {
+                    "Connect the selected account to send a message."
+                }
+                .into();
+                Ok(())
+            }
+            Request::SelectModel(p, m) => s.launch("Checking model access…", async move {
+                Ok(Reply::Account(p, provider::chat::check_model(p, m).await?))
+            }),
+            Request::Ask(text, attachments) => self.ask(text, attachments),
+            Request::ContextPolicy(auto, percent, limit) => self.set_policy(auto, percent, limit),
+            Request::Compact(draft, attachments) => self.compact_now(&draft, &attachments),
+            Request::Conversation(index) => s.switch_conversation(index),
             Request::MeshyConnect => {
                 s.clear_meshy();
                 s.launch("Approve REngine in your browser to connect Meshy…", async {
-                    Ok(Reply::Balance(meshy::connect().await?))
+                    let (id, s) = meshy::connect_owned().await?;
+                    Ok(Reply::Balance(id, s))
                 })
             }
             Request::MeshyCheck => s.launch("Checking Meshy balance…", async {
-                Ok(Reply::Balance(meshy::check().await?))
+                let (id, s) = meshy::check_owned().await?;
+                Ok(Reply::Balance(id, s))
             }),
             Request::MeshyForget => s.launch("Disconnecting Meshy…", async {
                 meshy::disconnect().await?;
@@ -373,6 +515,9 @@ impl EditorSession {
             Request::Library => s.launch("Loading Meshy models…", async {
                 Ok(Reply::Library(meshy::list().await?))
             }),
+            Request::Character(index, local) => {
+                s.resume_character(index, local, self.project.revision())
+            }
             Request::Import(index) => {
                 let task = s.library.get(index).ok_or(Failure::Missing)?.clone();
                 let name = s.view.library.get(index).ok_or(Failure::Missing)?.clone();
@@ -458,9 +603,24 @@ impl EditorSession {
 
     fn accept(&mut self) -> Result<()> {
         let s = &mut self.studio;
-        s.view.review = None;
+        if let Some(review) = s.view.review.take()
+            && !review.preview
+            && !matches!(s.pending, Some(Pending::Share(_) | Pending::Resume(..)))
+        {
+            s.record_tool(
+                "Approved once",
+                &format!(
+                    "{} · {}. Requires fresh approval to run again.",
+                    review.title, review.confirm
+                ),
+                vec![],
+            );
+        }
         let revision = self.project.revision();
         match s.pending.take().ok_or(Failure::Missing)? {
+            Pending::Resume(turn, target) => return self.resume_turn(turn, target),
+            Pending::Share(share) => return self.approve_share(share),
+            Pending::Character(job) => s.run_character(job, revision)?,
             Pending::Restage(asset) => self.stage_asset(revision, asset)?,
             Pending::Charge(paid, id) => {
                 s.retry = Some((paid.clone(), id));
@@ -501,6 +661,25 @@ impl EditorSession {
                     self.prune_models();
                     return Err(error.into());
                 }
+                let changed = self.changed_objects(&preview.batch);
+                self.studio.record_tool(
+                    "Applied to scene",
+                    &format!(
+                        "{} edit(s) applied. Undo is available.",
+                        preview.batch.ops.len()
+                    ),
+                    changed,
+                );
+                if let Some(job) = preview.character {
+                    self.studio.view.message = if self.studio.character_applied(job).is_ok() {
+                        "Player ready. Play · WASD / arrows to walk, Shift to run, Space to jump."
+                            .into()
+                    } else {
+                        "Player applied. Could not update the local checkpoint.".into()
+                    };
+                    self.prune_models();
+                    return Ok(());
+                }
                 self.studio.view.message = match preview.batch.ops.len() {
                     1 => "Applied one edit. Undo with Ctrl+Z.".into(),
                     n => format!("Applied {n} edits together. Undo with Ctrl+Z."),
@@ -514,21 +693,40 @@ impl EditorSession {
     fn receive(&mut self, reply: Reply) -> Result<()> {
         let s = &mut self.studio;
         match reply {
-            Reply::Account(p, m) => {
-                s.view.message = format!("{} connected  /  {m}", p.label());
-                s.view.active = Some((p, m));
-            }
-            Reply::Forgotten(p) => {
-                if s.view
-                    .active
-                    .as_ref()
-                    .is_some_and(|(active, _)| *active == p)
-                {
-                    s.view.active = None;
+            Reply::Discovered(id, mut ids) => {
+                ids.retain(|s| rengine_ui::safe_model_id(s));
+                if ids.is_empty() {
+                    return Err(provider::Error::Model.into());
                 }
-                s.view.message = format!("Removed the saved {} account.", p.label());
+                s.view.accounts.preview = Some((id, ids));
+                s.view.message = "Choose a model, then test and save.".into();
             }
-            Reply::Balance(summary) => {
+            Reply::SignedIn(row, ids) => return self.signed_in(*row, ids),
+            Reply::Profile(data) => return self.checked_profile(*data),
+            Reply::Measured(turn) => return self.measured_turn(*turn),
+            Reply::Removed(id) => return s.remove_profile(id),
+            Reply::CharacterFailed(job) => {
+                s.remember(&job);
+                return Err(Failure::CharacterTask);
+            }
+            Reply::Character(job) => s.next_character(job, self.project.revision())?,
+            Reply::Account(p, m) => {
+                s.view.connection_reason = match &s.view.active {
+                    Some((old, previous)) if *old != p || *previous != m => format!(
+                        "You switched from {} / {previous}. Access verified.",
+                        old.label()
+                    ),
+                    _ => "You selected this profile. Access verified.".into(),
+                };
+                s.view.message = format!("{}  /  {m}  ·  {}", p.label(), s.view.connection_reason);
+                s.verified_model(p, m)?;
+            }
+            Reply::Balance(id, summary) => {
+                if s.meshy_owner != Some(id) {
+                    s.clear_meshy();
+                }
+                s.meshy_owner = Some(id);
+                s.restore_mesh_task(id);
                 s.view.meshy = Some(summary);
                 s.view.message = "Connected to Meshy. Balance verified.".into();
             }
@@ -548,6 +746,7 @@ impl EditorSession {
                 s.retry = None;
                 s.view.retry = false;
                 s.view.resumable = true;
+                s.save_mesh_task()?;
                 s.poll_task("Meshy accepted the request. Tracking progress…")?;
             }
             Reply::Progress(Task::Running(status)) => s.poll_task(&status)?,
@@ -556,9 +755,11 @@ impl EditorSession {
                 s.view.can_refine = s.untextured;
                 s.view.resumable = false;
                 s.view.message =
-                    "Meshy model ready. Open Meshy setup to download or refine.".into();
+                    "Meshy model ready. Open Skills › Meshy to download or refine.".into();
             }
             Reply::Progress(Task::Failed) => {
+                s.task = None;
+                s.save_mesh_task()?;
                 s.view.resumable = false;
                 s.view.error = true;
                 s.view.message = "Meshy reported a failed or canceled task.".into();
@@ -567,11 +768,22 @@ impl EditorSession {
                 s.view.message = "Local Blender installation verified.".into();
                 s.view.blender = Some(version);
             }
+            Reply::Answer(base, selected, answer) => {
+                s.view.message.clear();
+                if !answer.text.trim().is_empty() {
+                    s.record_answer(answer.text);
+                }
+                if let Some(proposal) = answer.proposal {
+                    self.receive(Reply::Proposed(base, selected, proposal))?;
+                }
+            }
             Reply::Proposed(base, selected, proposal) => {
                 if self.project.revision() != base {
                     return Err(Failure::Stale);
                 }
+                s.check_proposal(&proposal)?;
                 match proposal {
+                    Proposal::Character { prompt } => s.start_character(prompt, base)?,
                     Proposal::Scene(batch) => self.stage(batch, None)?,
                     Proposal::Meshy { prompt } => {
                         s.charge_review(Paid::Generate(prompt), Uuid::new_v4())?
@@ -611,6 +823,7 @@ impl EditorSession {
         self.prune_models();
         let decoded = |model: &Model| {
             size_of_val(model.vertices())
+                + model.skin_bytes()
                 + size_of_val(model.indices())
                 + model.textures().iter().map(|t| t.len()).sum::<usize>()
         };
@@ -628,8 +841,15 @@ impl EditorSession {
         {
             return Err(ModelError::Limit.into());
         }
-        let shape = EntityUid::generate();
-        let entity = EntityUid::generate();
+        let (shape, entity) = asset
+            .character
+            .as_deref()
+            .map(Build::identities)
+            .unwrap_or_else(|| (EntityUid::generate(), EntityUid::generate()));
+        if self.studio.models.contains_key(&shape) || self.project.entities().contains_key(&entity)
+        {
+            return Err(Failure::Duplicate);
+        }
         let size = asset.model.size();
         let n = self
             .project
@@ -642,12 +862,21 @@ impl EditorSession {
         } else {
             n.div_ceil(2) as i32
         };
-        let x = slot as f32 * (size[0] + 0.35);
-        let transform = Transform {
+        let x = if asset.character.is_some() {
+            1.35
+        } else {
+            slot as f32 * (size[0] + 0.35)
+        };
+        let mut transform = Transform {
             translation: [x, starter::GROUND + size[1] * 0.5, 2.4],
             rotation: [0., 0., 0., 1.],
             scale: size,
         };
+        if asset.character.is_some() {
+            transform.translation = self
+                .player_spawn(entity, shape, transform)
+                .ok_or(Failure::NoSpawn)?;
+        }
         let name = (1..=self.project.entities().len() + 1)
             .map(|index| format!("{} {index:02}", asset.name))
             .find(|label| {
@@ -658,6 +887,8 @@ impl EditorSession {
             })
             .ok_or(SceneError::InvalidName)?;
         let data = SceneEntity {
+            components: Default::default(),
+            gameplay: None,
             name,
             shape: Shape::Mesh(shape),
             transform,
@@ -670,12 +901,22 @@ impl EditorSession {
         };
         self.stage(
             batch,
-            Some(format!(
-                "{} triangles  /  {:.2} m high",
-                asset.model.triangles(),
-                size[1]
-            )),
+            if asset.character.is_some() {
+                Some(format!(
+                    "Player · {} triangles · 1.75 m · Idle / Walk / Run / Jump",
+                    asset.model.triangles()
+                ))
+            } else {
+                Some(format!(
+                    "{} triangles  /  {:.2} m high",
+                    asset.model.triangles(),
+                    size[1]
+                ))
+            },
         )?;
+        if let Some(Pending::Apply(preview)) = &mut self.studio.pending {
+            preview.character = asset.character;
+        }
         self.studio.models.insert(shape, asset.model);
         self.studio.blobs.insert(shape, asset.bytes);
         self.camera.focus(&transform);
@@ -685,60 +926,131 @@ impl EditorSession {
     pub(super) fn prune_models(&mut self) {
         let s = &mut self.studio;
         s.models.retain(|id, _| {
-            self.history.references(*id)
+            self.library.sources.contains_key(id)
+                || self.history.references(*id)
                 || self
                     .project
-                    .entities()
-                    .values()
+                    .all_objects()
                     .any(|item| item.shape == Shape::Mesh(*id))
         });
         s.blobs.retain(|id, _| s.models.contains_key(id));
     }
 
+    pub(super) fn local_preview(
+        &mut self,
+        ops: Vec<SceneOp>,
+        title: String,
+    ) -> std::result::Result<(), String> {
+        self.stage(
+            OpBatch {
+                base_revision: self.project.revision(),
+                batch_id: Uuid::new_v4(),
+                ops,
+            },
+            Some(title),
+        )
+        .map_err(|e| e.to_string())
+    }
     fn stage(&mut self, batch: OpBatch, title: Option<String>) -> Result<()> {
+        crate::history::check_edits(&self.project, &batch.ops)?;
         let mut project = self.project.clone();
         project.apply(&batch)?;
         if project.entities().len() > 4096 {
             return Err(ModelError::Limit.into());
         }
         let mut selected = self.selected;
+        // Follow ordered operations, including updates to newly spawned entities.
         let mut details = Vec::new();
+        let mut edits = BTreeMap::new();
+        let mut sun = self.project.lighting();
         for op in &batch.ops {
-            let name = |id: &EntityUid| {
-                self.project
-                    .entities()
-                    .get(id)
-                    .or_else(|| project.entities().get(id))
-                    .map_or("new object", |d| d.name.as_str())
-            };
-            details.push(match op {
-                SceneOp::SpawnEntity { entity, data } => {
-                    selected = Some(*entity);
-                    let [x, y, z] = data.transform.translation;
+            if let SceneOp::SetLighting { lighting } = op {
+                let describe = |light: &rengine_core::Lighting| {
                     format!(
-                        "Add {}  ·  X {x:.2} m    Y {y:.2} m    Z {z:.2} m",
-                        data.name
+                        "Bearing {:.1}°   Elevation {:.1}°   {:.1} lux   RGB {:.3?}",
+                        light.azimuth_degrees,
+                        light.elevation_degrees,
+                        light.illuminance_lux,
+                        light.color
                     )
-                }
-                SceneOp::UpdateTransform { entity, transform } => format!(
-                    "Transform {}  ·  position {:?}, rotation {:?}, scale {:?}",
-                    name(entity),
-                    transform.translation,
-                    transform.rotation,
-                    transform.scale
+                };
+                details.push(format!(
+                    "Sun\n  − {}\n  + {}",
+                    describe(&sun),
+                    describe(lighting)
+                ));
+                sun = *lighting;
+                continue;
+            }
+            if let SceneOp::SpawnEntity { entity, data } = op {
+                selected = Some(*entity);
+                edits.insert(*entity, data.clone());
+                let [x, y, z] = data.transform.translation;
+                details.push(format!(
+                    "Add {}  ·  X {x:.2} m    Y {y:.2} m    Z {z:.2} m",
+                    data.name
+                ));
+                continue;
+            }
+            if let SceneOp::Replace { entity, data } = op {
+                selected = Some(*entity);
+                details.push(format!("{}  ·  Apply texture", data.name));
+                continue;
+            }
+            let entity = match op {
+                SceneOp::UpdateTransform { entity, .. }
+                | SceneOp::SetMaterial { entity, .. }
+                | SceneOp::DeleteEntity { entity } => entity,
+                _ => continue,
+            };
+            let item = match edits.entry(*entity) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => e.insert(
+                    self.project
+                        .entities()
+                        .get(entity)
+                        .ok_or(Failure::Missing)?
+                        .clone(),
                 ),
-                SceneOp::SetMaterial { entity, color } => {
-                    format!("Recolor {}  ·  sRGB {color:?}", name(entity))
+            };
+            match op {
+                SceneOp::UpdateTransform { transform, .. } => {
+                    let old = item.transform;
+                    let mut changes = vec![item.name.clone()];
+                    if old.translation != transform.translation {
+                        changes.push(format!(
+                            "  Position (m)  {:.3?} › {:.3?}",
+                            old.translation, transform.translation
+                        ));
+                    }
+                    if old.rotation != transform.rotation {
+                        changes.push(format!(
+                            "  Rotation (XYZW)  {:.4?} › {:.4?}",
+                            old.rotation, transform.rotation
+                        ));
+                    }
+                    if old.scale != transform.scale {
+                        changes.push(format!(
+                            "  Scale  {:.3?} › {:.3?}",
+                            old.scale, transform.scale
+                        ));
+                    }
+                    if changes.len() == 1 {
+                        changes.push("  Transform unchanged".into());
+                    }
+                    details.push(changes.join("\n"));
+                    item.transform = *transform;
                 }
-                SceneOp::DeleteEntity { entity } => format!("Delete {}", name(entity)),
-                SceneOp::SetLighting { lighting } => format!(
-                    "Sun  ·  {}° bearing, {}° elevation, {} lux, linear RGB {:?}",
-                    lighting.azimuth_degrees,
-                    lighting.elevation_degrees,
-                    lighting.illuminance_lux,
-                    lighting.color
-                ),
-            });
+                SceneOp::SetMaterial { color, .. } => {
+                    details.push(format!(
+                        "{}  ·  sRGB {:.3?} › {color:.3?}",
+                        item.name, item.color
+                    ));
+                    item.color = *color;
+                }
+                SceneOp::DeleteEntity { .. } => details.push(format!("Delete {}", item.name)),
+                _ => {}
+            }
         }
         let title = title.unwrap_or_else(|| match batch.ops.len() {
             1 => "One proposed change".into(),
@@ -750,6 +1062,7 @@ impl EditorSession {
             selected,
             project,
             camera: self.camera.clone(),
+            character: None,
         };
         self.studio.review(
             Pending::Apply(Box::new(preview)),

@@ -2,7 +2,6 @@
 use std::collections::VecDeque;
 
 use rengine_core::{EntityUid, OpBatch, ProjectSnapshot, SceneError, SceneOp, Shape};
-use uuid::Uuid;
 
 #[derive(Default)]
 pub(super) struct History {
@@ -15,14 +14,44 @@ struct Entry {
     selection: Option<EntityUid>,
 }
 
+pub(super) fn check_edits(project: &ProjectSnapshot, ops: &[SceneOp]) -> Result<(), SceneError> {
+    for op in ops {
+        let id = match op {
+            SceneOp::Replace { entity, .. }
+            | SceneOp::SetMaterial { entity, .. }
+            | SceneOp::SetPickup { entity, .. }
+            | SceneOp::UpdateTransform { entity, .. }
+            | SceneOp::DeleteEntity { entity } => entity,
+            _ => continue,
+        };
+        if let Some(old) = project.entities().get(id)
+            && old.components.locked
+        {
+            let mut unlocked = old.clone();
+            unlocked.components.locked = false;
+            if !matches!(op,SceneOp::Replace{data,..} if data==&unlocked) {
+                return Err(SceneError::Locked);
+            }
+        }
+    }
+    Ok(())
+}
 impl History {
+    pub fn retains_source(&self, asset: EntityUid) -> bool {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .flat_map(|e| &e.ops)
+            .any(|op| matches!(op,SceneOp::Resource{value:Some(r),..} if r.source==asset))
+    }
+
     pub fn available(&self) -> [bool; 2] {
         [!self.undo.is_empty(), !self.redo.is_empty()]
     }
 
     pub fn references(&self, asset: EntityUid) -> bool {
         self.undo.iter().chain(&self.redo).flat_map(|e| &e.ops).any(
-            |op| matches!(op, SceneOp::SpawnEntity {data, ..} if data.shape==Shape::Mesh(asset)),
+            |op| matches!(op, SceneOp::SpawnEntity {data, ..} | SceneOp::Replace{data,..} if data.shape==Shape::Mesh(asset)),
         )
     }
 
@@ -32,12 +61,10 @@ impl History {
         selection: Option<EntityUid>,
         ops: Vec<SceneOp>,
     ) -> Result<(), SceneError> {
-        let batch = OpBatch {
-            batch_id: Uuid::new_v4(),
-            base_revision: project.revision(),
-            ops,
-        };
-        self.record(project, selection, &batch)
+        check_edits(project, &ops)?;
+        let inverse = project.edit(&ops)?;
+        self.push(inverse, selection);
+        Ok(())
     }
 
     pub fn record(
@@ -46,15 +73,21 @@ impl History {
         selection: Option<EntityUid>,
         batch: &OpBatch,
     ) -> Result<(), SceneError> {
-        let ops = project.apply_recorded(batch)?;
-        if !ops.is_empty() {
-            self.redo.clear();
-            if self.undo.len() >= 128 {
-                self.undo.pop_front();
-            }
-            self.undo.push_back(Entry { ops, selection });
-        }
+        check_edits(project, &batch.ops)?;
+        let inverse = project.apply_recorded(batch)?;
+        self.push(inverse, selection);
         Ok(())
+    }
+
+    fn push(&mut self, ops: Vec<SceneOp>, selection: Option<EntityUid>) {
+        if ops.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        if self.undo.len() >= 128 {
+            self.undo.pop_front();
+        }
+        self.undo.push_back(Entry { ops, selection });
     }
 
     pub fn step(
@@ -71,11 +104,7 @@ impl History {
         let Some(entry) = from.back() else {
             return Ok(());
         };
-        let ops = project.apply_recorded(&OpBatch {
-            batch_id: Uuid::new_v4(),
-            base_revision: project.revision(),
-            ops: entry.ops.clone(),
-        })?;
+        let ops = project.edit(&entry.ops)?;
         to.push_back(Entry {
             ops,
             selection: *selection,

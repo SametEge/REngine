@@ -1,7 +1,9 @@
 //! Process-local, typed asset pools. Persist stable project IDs separately.
 
 pub mod blender;
+mod character;
 mod glb;
+pub use character::{Locomotion, Motion};
 mod model;
 
 pub use model::{MAX_GLB_BYTES, Model, ModelError, ModelPart, ModelVertex};

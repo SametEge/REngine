@@ -30,6 +30,7 @@ const RESOURCE_DOC: &str = "https://mcp.meshy.ai/.well-known/oauth-protected-res
 const ISSUER_DOC: &str = "https://api.meshy.ai/.well-known/oauth-authorization-server";
 
 pub(super) struct Grant {
+    pub(super) owner: uuid::Uuid,
     client_id: String,
     pub(super) access: Zeroizing<String>,
     refresh_token: Zeroizing<String>,
@@ -92,8 +93,18 @@ impl Grant {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let (client_id, access, refresh, expires): (String, String, String, u64) =
-            serde_json::from_slice(bytes).map_err(|_| MeshyError::Vault)?;
+        let (client_id, access, refresh, expires, owner): (
+            String,
+            String,
+            String,
+            u64,
+            uuid::Uuid,
+        ) = serde_json::from_slice(bytes)
+            .or_else(|_| {
+                serde_json::from_slice::<(String, String, String, u64)>(bytes)
+                    .map(|(a, b, c, d)| (a, b, c, d, uuid::Uuid::nil()))
+            })
+            .map_err(|_| MeshyError::Vault)?;
         if client_id.is_empty() || access.is_empty() {
             return Err(MeshyError::Vault);
         }
@@ -102,6 +113,7 @@ impl Grant {
             access: Zeroizing::new(access),
             refresh_token: Zeroizing::new(refresh),
             expires,
+            owner,
         })
     }
 
@@ -126,6 +138,7 @@ impl Grant {
                 self.access.as_str(),
                 self.refresh_token.as_str(),
                 self.expires,
+                self.owner,
             ))
             .map_err(|_| MeshyError::Vault)?,
         );
@@ -264,6 +277,7 @@ pub(super) async fn authorize(client: &Client) -> Result<Grant> {
     ]))
     .await?;
     let mut grant = Grant {
+        owner: uuid::Uuid::new_v4(),
         client_id,
         access: Zeroizing::default(),
         refresh_token: Zeroizing::default(),

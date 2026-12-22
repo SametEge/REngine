@@ -10,6 +10,7 @@ pub(super) enum Tool<'a> {
     Balance,
     List,
     Preview { prompt: &'a str, request_id: Uuid },
+    Rig { model: Model<'a>, request_id: Uuid },
     Refine { model: Model<'a>, request_id: Uuid },
     Status(Model<'a>),
     Download(Model<'a>),
@@ -21,6 +22,7 @@ impl Tool<'_> {
             Self::Balance => "get_balance",
             Self::List => "list_tasks",
             Self::Preview { .. } => "text_to_3d_preview",
+            Self::Rig { .. } => "rig_model",
             Self::Refine { .. } => "text_to_3d_refine",
             Self::Status(_) => "get_task",
             Self::Download(_) => "download_model",
@@ -35,8 +37,24 @@ impl Tool<'_> {
         if let Self::Preview { prompt, .. } = self {
             args["prompt"] = json!(prompt);
         }
-        if let Self::Preview { request_id, .. } | Self::Refine { request_id, .. } = self {
+        if let Self::Preview { request_id, .. }
+        | Self::Rig { request_id, .. }
+        | Self::Refine { request_id, .. } = self
+        {
             args["request_id"] = json!(request_id);
+        }
+        if let Self::Rig { model, .. } = self {
+            let key = ["input_task_id", "task_id", "model_id"]
+                .into_iter()
+                .find(|k| properties.contains_key(*k))
+                .ok_or(MeshyError::Protocol)?;
+            args[key] = json!(model.id);
+            if properties.contains_key("height_meters") {
+                args["height_meters"] = json!(1.75);
+            }
+            if properties.contains_key("skeleton_template") {
+                args["skeleton_template"] = json!("mixamo");
+            }
         }
         if let Self::Status(model) | Self::Download(model) | Self::Refine { model, .. } = self {
             let key = [
@@ -261,6 +279,8 @@ pub(super) fn asset_url(value: &Value) -> Result<Url> {
         "/model_url",
         "/link",
         "/model_urls/glb",
+        "/rigged_character_glb_url",
+        "/result/rigged_character_glb_url",
         "/glb",
         "/download/url",
     ]
@@ -330,6 +350,32 @@ mod tests {
         assert_eq!(
             args,
             json!({"preview_task_id":"task-1","request_id":request_id})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rigging_binds_only_the_confirmed_textured_task_and_retry_id() -> Result<()> {
+        let request_id = Uuid::new_v4();
+        let rig = Tool::Rig {
+            model: Model::parse("refine:my-task")?,
+            request_id,
+        };
+        assert_eq!(rig.name(), "rig_model");
+        let schema = json!({"properties":{"input_task_id":{},"request_id":{},"skeleton_template":{},"height_meters":{}}});
+        assert_eq!(
+            rig.arguments(&schema)?,
+            json!({"input_task_id":"my-task","request_id":request_id,"skeleton_template":"mixamo","height_meters":1.75})
+        );
+        assert_eq!(
+            rig.arguments(&json!({"properties":{"input_task_id":{}}})),
+            Err(MeshyError::Protocol)
+        );
+        assert_eq!(
+            rig.arguments(
+                &json!({"properties":{"input_task_id":{"x-mcp-header":"bad"},"request_id":{}}})
+            ),
+            Err(MeshyError::Protocol)
         );
         Ok(())
     }

@@ -20,7 +20,13 @@ impl Geometry {
         self.vertices.push(Vertex {
             position: position.to_array(),
             normal: normal.to_array(),
-            uv: [0.; 2],
+            uv: if normal.y.abs() > 0.7 {
+                [position.x + 0.5, position.z + 0.5]
+            } else if normal.x.abs() > 0.7 {
+                [position.z + 0.5, 0.5 - position.y]
+            } else {
+                [position.x + 0.5, 0.5 - position.y]
+            },
             color: [1.; 3],
         });
     }
@@ -119,7 +125,7 @@ impl Mesh {
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Mesh vertices"),
                 contents: bytemuck::cast_slice(vertices),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Mesh indices"),

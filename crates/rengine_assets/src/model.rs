@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3};
 use image::RgbaImage;
 use thiserror::Error;
 
+use crate::character::Rig;
 use crate::glb::{Document, Kind, Primitive};
 
 /// Maximum byte length of a self-contained model submitted for import.
@@ -22,6 +23,9 @@ pub enum ModelError {
     /// Malformed GLB, invalid indices, non-finite data or a cyclic scene graph.
     #[error("invalid GLB geometry or image")]
     Invalid,
+    /// The character needs a supported humanoid skin and embedded textures.
+    #[error("Expected a textured, upright humanoid with valid bind matrices and skin weights.")]
+    Character,
     /// A feature unavailable in the static mesh path.
     #[error("expected static GLB triangles with embedded PNG or JPEG textures")]
     Unsupported,
@@ -53,19 +57,34 @@ pub struct ModelPart {
     pub texture: Option<usize>,
 }
 
-/// Immutable static geometry. The source hierarchy is baked before normalization.
+/// Immutable bind geometry with an optional playable biped skin.
 pub struct Model {
     vertices: Vec<ModelVertex>,
     indices: Vec<u32>,
     parts: Vec<ModelPart>,
     textures: Vec<RgbaImage>,
     size: [f32; 3],
+    pub(crate) rig: Option<Rig>,
 }
 
 impl Model {
     /// Decode the active GLB scene without reading files or contacting the network.
     /// The import has independent caps for bytes, expanded geometry and decoded textures.
     pub fn from_glb(bytes: &[u8]) -> Result<Self, ModelError> {
+        Self::decode(bytes, false)
+    }
+
+    /// Import a textured +Z facing, Y-up humanoid and bind in-place motion clips.
+    pub fn character_from_glb(bytes: &[u8]) -> Result<Self, ModelError> {
+        Self::decode(bytes, true)
+    }
+
+    /// True for an asset bound to the playable character controller.
+    pub fn playable(&self) -> bool {
+        self.rig.is_some()
+    }
+
+    fn decode(bytes: &[u8], playable: bool) -> Result<Self, ModelError> {
         let (doc, bin) = Document::parse(bytes)?;
         let mut model = Self {
             vertices: Vec::new(),
@@ -73,6 +92,7 @@ impl Model {
             parts: Vec::new(),
             textures: Vec::new(),
             size: [0.; 3],
+            rig: None,
         };
         let roots = &doc.scenes.get(doc.scene).ok_or(ModelError::Invalid)?.nodes;
         // A valid node forest queues each node at most once. Bound allocations
@@ -88,6 +108,9 @@ impl Model {
                 return Err(ModelError::Invalid);
             }
             let node = doc.nodes.get(index).ok_or(ModelError::Invalid)?;
+            if node.skin.is_some() && (!playable || node.mesh.is_none()) {
+                return Err(ModelError::Unsupported);
+            }
             let world = parent * node.transform()?;
             if !world.is_finite() || !world.determinant().is_normal() {
                 return Err(ModelError::Invalid);
@@ -98,11 +121,33 @@ impl Model {
             stack.extend(node.children.iter().map(|i| (*i, world)));
             if let Some(mesh) = node.mesh {
                 for primitive in &doc.meshes.get(mesh).ok_or(ModelError::Invalid)?.primitives {
+                    let start = model.vertices.len();
                     model.append(&doc, bin, primitive, world)?;
+                    if playable {
+                        let rig = model.rig.get_or_insert_with(Rig::default);
+                        rig.bind(
+                            &doc,
+                            bin,
+                            node.skin,
+                            primitive,
+                            world,
+                            &model.vertices[start..],
+                        )?;
+                    }
                 }
             }
         }
+        if let Some(rig) = &mut model.rig {
+            if !model.parts.iter().any(|p| p.texture.is_some()) {
+                return Err(ModelError::Character);
+            }
+            rig.finish(&model.vertices, &visited)?;
+        }
         model.normalize()?;
+        if playable {
+            let scale = 1.75 / model.size[1];
+            model.size = model.size.map(|x| x * scale);
+        }
         let mut decoded = BTreeMap::new();
         let mut pixels = 0;
         for part in &mut model.parts {

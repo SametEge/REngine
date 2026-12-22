@@ -29,6 +29,10 @@
       "additionalProperties": false,
       "required": ["prompt"],
       "properties": {
+        "playable": {
+          "type": "boolean",
+          "description": "Set true to build a playable humanoid including textures, rig and animation."
+        },
         "prompt": {
           "type": "string",
           "description": "A model description of 1 to 600 characters.",

@@ -34,6 +34,8 @@ pub struct Mesh {
 /// One frame's render input, detached from the simulation world.
 #[derive(Clone, Copy)]
 pub struct Instance {
+    /// Optional local base color override.
+    pub texture: Option<EntityUid>,
     /// Selects a primitive or imported mesh cached by the renderer.
     pub shape: Shape,
     /// World pose for this frame.
@@ -166,6 +168,7 @@ struct Batch {
     mesh: Handle<Mesh>,
     range: std::ops::Range<u32>,
     source: Option<Arc<Model>>,
+    last_pose: Option<rengine_assets::Locomotion>,
     textures: Vec<wgpu::BindGroup>,
 }
 
@@ -177,7 +180,10 @@ pub struct SceneRenderer {
     batches: BTreeMap<Shape, Batch>,
     white: OnceLock<wgpu::BindGroup>,
     lighting: Lighting,
+    overrides: BTreeMap<EntityUid, wgpu::BindGroup>,
+    texture_ids: Vec<Option<EntityUid>>,
     staging: Vec<PackedInstance>,
+    skin: Vec<rengine_assets::ModelVertex>,
     instances: wgpu::Buffer,
     uniform: wgpu::Buffer,
 }
@@ -208,6 +214,7 @@ impl SceneRenderer {
                     mesh: meshes.insert(Mesh::upload(device, shape))?,
                     range: 0..0,
                     source: None,
+                    last_pose: None,
                     textures: Vec::new(),
                 },
             );
@@ -231,7 +238,10 @@ impl SceneRenderer {
             batches,
             white: OnceLock::new(),
             lighting: Lighting::default(),
+            overrides: Default::default(),
+            texture_ids: vec![],
             staging: Vec::new(),
+            skin: Vec::new(),
             instances: instance_buffer(device, 128 * size_of::<PackedInstance>() as u64),
             uniform,
         })
@@ -293,12 +303,57 @@ impl SceneRenderer {
             let batch = Batch {
                 mesh: self.meshes.insert(mesh)?,
                 source: Some(Arc::clone(model)),
+                last_pose: None,
                 textures,
                 range: 0..0,
             };
             if let Some(old) = self.batches.insert(shape, batch) {
                 self.meshes.remove(old.mesh)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Cache immutable RGBA images used by scene instances.
+    pub fn sync_images(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        images: &BTreeMap<EntityUid, (u32, u32, Vec<u8>)>,
+    ) {
+        self.overrides.retain(|id, _| images.contains_key(id));
+        for (&id, (w, h, data)) in images {
+            if *w > 0
+                && *h > 0
+                && (*w).max(*h) <= device.limits().max_texture_dimension_2d
+                && data.len() == *w as usize * *h as usize * 4
+            {
+                self.overrides
+                    .entry(id)
+                    .or_insert_with(|| self.passes.base_color(device, queue, *w, *h, data));
+            }
+        }
+    }
+    /// Upload the current pose without replacing indices, textures or undo assets.
+    pub fn animate(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: EntityUid,
+        state: rengine_assets::Locomotion,
+    ) -> Result<(), RenderError> {
+        let batch = self
+            .batches
+            .get_mut(&Shape::Mesh(id))
+            .ok_or(RenderError::MissingModel)?;
+        if batch.last_pose == Some(state) {
+            return Ok(());
+        }
+        let model = batch.source.as_ref().ok_or(RenderError::MissingModel)?;
+        model.animate(state, &mut self.skin);
+        if !self.skin.is_empty() {
+            let buffer = &self.meshes.get(batch.mesh)?.vertices;
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&self.skin));
+            batch.last_pose = Some(state);
         }
         Ok(())
     }
@@ -328,6 +383,7 @@ impl SceneRenderer {
         {
             return Err(RenderError::Capacity);
         }
+        self.texture_ids.clear();
         self.staging.clear();
         self.staging
             .try_reserve(objects.len())
@@ -342,6 +398,7 @@ impl SceneRenderer {
                     Vec3::from(t.translation),
                 );
                 let [r, g, b] = object.color;
+                self.texture_ids.push(object.texture);
                 self.staging.push(PackedInstance {
                     model: model.to_cols_array_2d(),
                     color_selection: [r, g, b, f32::from(object.selected)],
@@ -377,19 +434,31 @@ impl SceneRenderer {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             // The depth-only pass draws all parts in a single call.
-            if let (Some(white), Some(model)) = (albedo, &batch.source) {
-                for part in model.parts() {
-                    let group = match part.texture {
-                        Some(index) => {
-                            batch.textures.get(index).ok_or(RenderError::MissingModel)?
-                        }
-                        None => white,
-                    };
-                    pass.set_bind_group(2, group, &[]);
-                    pass.draw_indexed(part.indices.clone(), 0, batch.range.clone());
-                }
-            } else {
+            let Some(white) = albedo else {
                 pass.draw_indexed(0..mesh.index_count, 0, batch.range.clone());
+                continue;
+            };
+            let mut start = batch.range.start;
+            while start < batch.range.end {
+                let id = self.texture_ids[start as usize];
+                let mut end = start + 1;
+                while end < batch.range.end && self.texture_ids[end as usize] == id {
+                    end += 1;
+                }
+                let custom = id.and_then(|id| self.overrides.get(&id));
+                if let Some(model) = &batch.source {
+                    for part in model.parts() {
+                        let group = custom
+                            .or_else(|| part.texture.and_then(|i| batch.textures.get(i)))
+                            .unwrap_or(white);
+                        pass.set_bind_group(2, group, &[]);
+                        pass.draw_indexed(part.indices.clone(), 0, start..end);
+                    }
+                } else {
+                    pass.set_bind_group(2, custom.unwrap_or(white), &[]);
+                    pass.draw_indexed(0..mesh.index_count, 0, start..end);
+                }
+                start = end;
             }
         }
         Ok(())
