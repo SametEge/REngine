@@ -3,14 +3,21 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use rengine_assets::Locomotion;
 use rengine_core::{EntityUid, ProjectSnapshot, Transform};
 
+/// Ground of the starter scene. Its edge is also the edge of the walkable world.
+pub(crate) const MEADOW: &str = "Landscape / Meadow";
+
 struct Block {
     center: Vec3,
     half: Vec3,
 }
 
-pub(super) struct Player {
+/// An imported character that walks, runs and jumps through a scene.
+pub struct Player {
+    /// Animated model of the character.
     pub mesh: EntityUid,
+    /// Current pose for the renderer.
     pub animation: Locomotion,
+    /// Center of the character.
     pub position: Vec3,
     floor: f32,
     height: f32,
@@ -23,6 +30,7 @@ pub(super) struct Player {
 }
 
 impl Player {
+    /// Prepare the obstacles around a character at `transform`.
     pub fn bind(
         scene: &ProjectSnapshot,
         entity: EntityUid,
@@ -36,7 +44,7 @@ impl Player {
             .entities()
             .values()
             .find(|data| {
-                data.name == "Landscape / Meadow" && data.shape == rengine_core::Shape::Cylinder
+                data.name == MEADOW && data.shape == rengine_core::Shape::Cylinder
             })
             .and_then(|data| {
                 let [x, _, z] = data.transform.translation;
@@ -102,7 +110,8 @@ impl Player {
             })
     }
 
-    pub(super) fn spawn(&self) -> Option<Vec3> {
+    /// Free ground at the start, or close to it.
+    pub fn spawn(&self) -> Option<Vec3> {
         // Keep the first spawn close to the trail, then search nearby free ground.
         let offset = self.radius * 2. + 0.2;
         (0..=6)
@@ -115,6 +124,7 @@ impl Player {
             .find(|p| !self.collides(*p))
     }
 
+    /// Move for one tick and write the new pose to `t`.
     pub fn step(&mut self, dt: f32, direction: Vec3, run: bool, jump: bool, t: &mut Transform) {
         let rest = (self.floor + self.height * 0.5).min(100_000.);
         if jump && self.grounded {
@@ -171,42 +181,72 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::starter;
     use rengine_assets::Motion;
-    use rengine_core::SceneError;
-    #[test]
-    fn player_finds_open_ground_stops_at_crate_and_lands_on_it() -> Result<(), SceneError> {
-        let scene = starter::build()?.project;
-        let mut t = Transform {
-            translation: [2.04, starter::GROUND + 0.875, 0.87],
+    use rengine_core::{SceneEntity, SceneError, SceneOp, Shape};
+
+    fn block(name: &str, shape: Shape, at: [f32; 3], scale: [f32; 3], solid: bool) -> SceneOp {
+        let mut data = SceneEntity {
+            components: Default::default(),
+            gameplay: None,
+            name: name.into(),
+            shape,
+            transform: Transform {
+                translation: at,
+                rotation: [0., 0., 0., 1.],
+                scale,
+            },
+            color: [1.; 3],
+        };
+        data.components.collider = solid;
+        SceneOp::SpawnEntity {
+            entity: EntityUid::generate(),
+            data,
+        }
+    }
+    fn standing(x: f32, z: f32) -> Transform {
+        Transform {
+            translation: [x, 0.875, z],
             rotation: [0., 0., 0., 1.],
             scale: [0.6, 1.75, 0.4],
-        };
-        let id = EntityUid::generate();
-        let mesh = EntityUid::generate();
-        let blocked = Player::bind(&scene, id, mesh, t);
-        assert!(blocked.collides(blocked.position));
-        let spot = blocked.spawn().ok_or(SceneError::MissingEntity)?;
-        assert!(!blocked.collides(spot));
-        t.translation[2] = 2.4;
+        }
+    }
+
+    #[test]
+    fn walls_and_the_edge_of_the_meadow_stop_a_character() -> Result<(), SceneError> {
+        let mut scene = ProjectSnapshot::default();
+        let wall = block("Wall", Shape::Cube, [3., 1., 0.], [0.2, 2., 40.], true);
+        scene.edit(&[wall])?;
+        let (id, mesh) = (EntityUid::generate(), EntityUid::generate());
+        let mut t = standing(0., 0.);
         let mut player = Player::bind(&scene, id, mesh, t);
-        for _ in 0..120 {
-            player.step(1. / 60., Vec3::NEG_Z, true, false, &mut t);
+        assert_eq!(player.spawn(), Some(player.position));
+        for _ in 0..180 {
+            player.step(1. / 60., Vec3::X, true, false, &mut t);
         }
-        assert!(t.translation[2] > 1.5 && t.translation[2] < 1.8);
+        // The front of the wall is at 2.9, half a character away.
+        assert!(
+            (2.4..=2.64).contains(&t.translation[0]),
+            "{}",
+            t.translation[0]
+        );
         assert_eq!(player.animation.motion(), Motion::Idle);
-        for i in 0..90 {
-            player.step(
-                1. / 60.,
-                if i < 33 { Vec3::NEG_Z } else { Vec3::ZERO },
-                false,
-                i == 0,
-                &mut t,
-            );
+        let inside = Player::bind(&scene, id, mesh, standing(3., 0.));
+        assert!(inside.spawn().is_some_and(|p| p.x != 3.));
+
+        let size = [10., 1., 10.];
+        let meadow = block(MEADOW, Shape::Cylinder, [0., -0.5, 0.], size, false);
+        let mut open = ProjectSnapshot::default();
+        open.edit(&[meadow])?;
+        let mut t = standing(0., 0.);
+        let mut player = Player::bind(&open, id, mesh, t);
+        for _ in 0..600 {
+            player.step(1. / 60., Vec3::Z, true, false, &mut t);
         }
-        assert!(player.grounded);
-        assert!((player.position.y - starter::GROUND - 0.875 - 0.74).abs() < 0.001);
-        assert_eq!(player.animation.motion(), Motion::Idle);
+        assert!(
+            (4.5..4.7).contains(&t.translation[2]),
+            "{}",
+            t.translation[2]
+        );
         Ok(())
     }
 }

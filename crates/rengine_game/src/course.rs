@@ -1,4 +1,5 @@
-//! Small offline starter built from normal editable scene entities.
+//! The "collect and finish" game: its rules, and a small course built from normal editable
+//! scene entities.
 use glam::{Mat3, Quat, Vec2, Vec3};
 use rengine_core::{
     EntityUid, Gameplay, OpBatch, ProjectSnapshot, SceneEntity, SceneError, SceneOp, Shape,
@@ -27,7 +28,8 @@ fn piece(
         gameplay,
     }
 }
-pub(super) fn coin(n: usize, points: Option<u8>, turkish: bool) -> SceneEntity {
+/// The n-th coin of a course. Coins share a grid of lanes on the island.
+pub fn coin(n: usize, points: Option<u8>, turkish: bool) -> SceneEntity {
     let lane = match (n / 6) % 5 {
         0 => 0.,
         1 => -1.45,
@@ -45,7 +47,8 @@ pub(super) fn coin(n: usize, points: Option<u8>, turkish: bool) -> SceneEntity {
         Some(Gameplay::Collectible { points }),
     )
 }
-pub(super) fn build(count: u8, turkish: bool) -> Result<ProjectSnapshot, SceneError> {
+/// A complete, finishable course with one to three coins.
+pub fn build(count: u8, turkish: bool) -> Result<ProjectSnapshot, SceneError> {
     let name = |english: &'static str, local: &'static str| if turkish { local } else { english };
     let mut ops = vec![];
     let mut add = |data| {
@@ -192,22 +195,31 @@ impl Floor {
     }
 }
 
-pub(super) struct Round {
+/// One attempt at a course, from the first step to the finish.
+pub struct Round {
+    /// The player object.
     pub id: EntityUid,
+    /// Center of the player.
     pub position: Vec3,
+    /// Half the width of the player.
     pub radius: f32,
     /// Lower end of the player.
     pub feet: f32,
+    /// Points collected so far.
     pub score: u32,
+    /// Points of all visible collectibles.
     pub goal: u32,
     /// The scene has a visible finish.
     pub finish: bool,
+    /// The round is won.
     pub finished: bool,
+    /// Clicked destination on the ground.
     pub target: Option<Vec3>,
     /// Empty when the player does not start on a larger ground.
     floors: Vec<Floor>,
 }
 impl Round {
+    /// Start at the first visible player. Scenes without one have no round.
     pub fn from_scene(scene: &ProjectSnapshot) -> Option<Self> {
         let visible = || {
             scene
@@ -243,7 +255,7 @@ impl Round {
         })
     }
     /// The whole player stands on the ground, possibly across several pieces.
-    fn supported(&self, p: Vec3) -> bool {
+    pub(crate) fn supported(&self, p: Vec3) -> bool {
         self.floors.is_empty()
             || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
                 .into_iter()
@@ -252,6 +264,7 @@ impl Round {
                     self.floors.iter().any(|f| f.contains(point))
                 })
     }
+    /// Walk for one tick in a direction, or towards the clicked destination.
     pub fn step(&mut self, direction: Vec3, dt: f32, run: bool) {
         if self.finished {
             return;
@@ -299,21 +312,28 @@ impl Round {
             self.target = None;
         }
     }
-    pub fn contact(&mut self, role: Gameplay, t: &Transform) -> bool {
-        let offset = (self.position - Vec3::from(t.translation)).abs();
+    /// Whether a player at `position` reaches an object with a role.
+    pub(crate) fn touches(&self, position: Vec3, role: Gameplay, t: &Transform) -> bool {
+        let offset = (position - Vec3::from(t.translation)).abs();
         let half = Vec3::from(t.scale) * 0.5;
         match role {
-            Gameplay::Collectible { points: Some(n) }
-                if offset.length() <= self.radius + half.max_element() =>
-            {
+            Gameplay::Collectible { .. } => offset.length() <= self.radius + half.max_element(),
+            Gameplay::Finish => (offset - half).max(Vec3::ZERO).length() <= self.radius,
+            Gameplay::Player => false,
+        }
+    }
+    /// Apply the rule of a touched object. True if this tick collected it.
+    pub fn contact(&mut self, role: Gameplay, t: &Transform) -> bool {
+        if !self.touches(self.position, role, t) {
+            return false;
+        }
+        match role {
+            Gameplay::Collectible { points: Some(n) } => {
                 self.score += u32::from(n);
                 self.finished = !self.finish && self.score == self.goal;
                 true
             }
-            Gameplay::Finish
-                if self.score == self.goal
-                    && (offset - half).max(Vec3::ZERO).length() <= self.radius =>
-            {
+            Gameplay::Finish if self.score == self.goal => {
                 self.finished = true;
                 false
             }

@@ -230,7 +230,7 @@ fn old_flat_scene_loads_and_missing_character_keeps_reference_in_both_modes() ->
     assert!(e.studio.models[&asset].playable());
     assert_eq!(e.project, saved);
     e.transition(Command::Center)?;
-    fs::rename(asset_path(dir.path(), asset)?, dir.path().join("moved.glb"))?;
+    fs::rename(model_path(dir.path(), asset), dir.path().join("moved.glb"))?;
     e.transition(Command::Open(path.clone(), None))?;
     assert_eq!(e.files.view.missing, vec![asset]);
     assert_eq!(e.project, saved);

@@ -1,11 +1,8 @@
-mod player;
-use player::Player;
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Duration,
 };
 
-use bevy_ecs::prelude::{Component, Entity, Query, ResMut, Resource};
 use glam::Vec3;
 use rengine_audio::ClipPool;
 use rengine_collab::CollabTransport;
@@ -13,131 +10,25 @@ use rengine_core::{
     Components, EntityUid, OpBatch, ProjectSnapshot, SceneEntity, SceneError, SceneOp, Shape,
     Transform,
 };
-use rengine_ecs::{Simulation, World};
+use rengine_game::{Game, Player, course::Round, half_size};
 use rengine_physics::PhysicsWorld;
 use rengine_render::Instance;
 use rengine_ui::{Action, Host, Notice};
 
 use crate::{
-    EditorError, FIXED_HZ, history::History, interaction::Camera, library::Target, starter,
-    studio::Studio,
+    EditorError, history::History, interaction::Camera, library::Target, starter, studio::Studio,
 };
-
-#[derive(Component)]
-struct Primitive {
-    id: EntityUid,
-    role: Option<rengine_core::Gameplay>,
-    collected: bool,
-    instance: Instance,
-    flame: Option<(f32, f32, f32)>,
-}
-
-#[derive(Resource)]
-struct Controls {
-    obstacles: Vec<Obstacle>,
-    direction: Vec3,
-    controlled: Option<EntityUid>,
-    time: f32,
-    player: Option<Player>,
-    round: Option<crate::game::Round>,
-    run: bool,
-    jump: bool,
-}
-
-struct Obstacle {
-    id: EntityUid,
-    center: Vec3,
-    half: Vec3,
-}
-fn play_motion(blocks: &[Obstacle], id: EntityUid, half: Vec3, from: Vec3, to: Vec3) -> Vec3 {
-    let mut position = from;
-    for axis in [0, 2] {
-        let mut trial = position;
-        trial[axis] = to[axis];
-        let blocked = blocks.iter().any(|b| {
-            if b.id == id {
-                return false;
-            }
-            let sum = b.half + half;
-            let next = (trial - b.center).abs();
-            let prev = (position - b.center).abs();
-            next.cmplt(sum).all() && (prev[axis] >= sum[axis] || next[axis] < prev[axis])
-        });
-        if !blocked {
-            position = trial;
-        }
-    }
-    position
-}
-fn fixed_update(mut controls: ResMut<Controls>, mut objects: Query<&mut Primitive>) {
-    const STEP: f32 = 1.0 / FIXED_HZ as f32;
-    controls.time += STEP;
-    let direction = controls.direction;
-    let run = controls.run;
-    let jump = std::mem::take(&mut controls.jump);
-    let Controls {
-        round, obstacles, ..
-    } = &mut *controls;
-    if let Some(round) = round {
-        let from = round.position;
-        round.step(direction, STEP, run);
-        round.position = play_motion(
-            obstacles,
-            round.id,
-            Vec3::splat(round.radius),
-            from,
-            round.position,
-        );
-        round.settle(from);
-        for mut object in &mut objects {
-            if object.id == round.id {
-                object.instance.transform.translation = round.position.to_array();
-            } else if !object.collected
-                && let Some(role) = object.role
-            {
-                object.collected = round.contact(role, &object.instance.transform);
-            }
-        }
-        return;
-    }
-    for mut object in &mut objects {
-        if Some(object.id) == controls.controlled {
-            if let Some(player) = &mut controls.player {
-                player.step(STEP, direction, run, jump, &mut object.instance.transform);
-                continue;
-            }
-            let p = Vec3::from(object.instance.transform.translation);
-            object.instance.transform.translation = play_motion(
-                &controls.obstacles,
-                object.id,
-                Vec3::from(object.instance.transform.scale) * 0.5,
-                p,
-                p + controls.direction * (STEP * 2.4),
-            )
-            .clamp(Vec3::splat(-100_000.), Vec3::splat(100_000.))
-            .to_array();
-        }
-        if let Some((base, height, phase)) = object.flame {
-            let t = controls.time + phase;
-            let h = (height * (1.0 + 0.13 * (t * 9.0).sin() + 0.08 * (t * 17.0).cos()))
-                .clamp(0.001, 1000.);
-            object.instance.transform.scale[1] = h;
-            object.instance.transform.translation[1] = (base + 0.5 * h).clamp(-100_000., 100_000.);
-        }
-    }
-}
 
 /// Disposable state for one local playtest. Authoring operations never target this world.
 pub struct PlaySession {
-    /// Fixed-step ECS instantiated from a committed revision.
-    pub simulation: Simulation,
+    /// The running scene, instantiated from a committed revision.
+    pub game: Game,
     /// Local physics storage reserved for simulated bodies.
     pub physics: PhysicsWorld,
     /// Local decoded clips.
     pub clips: ClipPool,
     _playback: Option<rengine_audio::Playback>,
     restore_camera: Camera,
-    objects: Vec<Entity>,
 }
 
 /// The authoring project and optional local services outlive window recreation.
@@ -177,11 +68,6 @@ fn instance(data: &SceneEntity, selected: bool) -> Instance {
         color: data.color,
         selected,
     }
-}
-
-/// Half of the axis-aligned box around an object.
-fn half_size(t: &Transform) -> Vec3 {
-    glam::Mat3::from_quat(glam::Quat::from_array(t.rotation)).abs() * Vec3::from(t.scale) * 0.5
 }
 
 /// Continue the number at the end of a taken name and keep it within 64 characters.
@@ -281,98 +167,17 @@ impl EditorSession {
             self.camera = play.restore_camera;
             return Ok(());
         }
-        let mut world = World::new();
-        let mut objects = Vec::with_capacity(self.project.entities().len());
-        for (&id, data) in self.project.entities() {
-            let flame = self.flames.iter().position(|f| *f == id).map(|index| {
-                let h = data.transform.scale[1];
-                (
-                    data.transform.translation[1] - h * 0.5,
-                    h,
-                    index as f32 * 0.7,
-                )
-            });
-            objects.push(
-                world
-                    .spawn(Primitive {
-                        id,
-                        role: data.gameplay.filter(|_| !data.components.hidden),
-                        collected: false,
-                        instance: instance(data, false),
-                        flame,
-                    })
-                    .id(),
-            );
-        }
-        let player = self
-            .project
-            .entities()
-            .iter()
-            .filter(|(_, data)| !data.components.hidden)
-            .filter_map(|(&id, data)| {
-                let Shape::Mesh(mesh) = data.shape else {
-                    return None;
-                };
-                self.studio
-                    .models
-                    .get(&mesh)?
-                    .playable()
-                    .then_some((id, mesh, data.transform))
-            })
-            .max_by_key(|(id, _, _)| Some(*id) == self.selected);
-        let round = crate::game::Round::from_scene(&self.project);
-        let player = player.filter(|_| round.is_none());
-        self.studio.view.controlling_player = player.is_some();
+        let game = Game::new(&self.project, &self.flames, self.selected, |mesh| {
+            self.studio.models.get(&mesh).is_some_and(|m| m.playable())
+        })?;
+        self.studio.view.controlling_player = game.player().is_some();
         let restore_camera = self.camera.clone();
-        if round.is_some() {
-            self.camera = Camera::course();
+        if let Some(view) = game.start_view() {
+            self.camera = Camera::at(view);
         }
-
-        if let Some(marker) = self
-            .project
-            .entities()
-            .values()
-            .find(|d| d.components.camera && !d.components.hidden)
-        {
-            self.camera = Camera::from_marker(marker.transform);
-        }
-        let obstacles = self
-            .project
-            .entities()
-            .iter()
-            .filter(|(_, d)| d.components.collider && !d.components.hidden)
-            .map(|(&id, d)| {
-                let t = d.transform;
-                Obstacle {
-                    id,
-                    center: t.translation.into(),
-                    half: half_size(&t),
-                }
-            })
-            .collect();
-        world.insert_resource(Controls {
-            obstacles,
-            round,
-            run: false,
-            jump: false,
-            player: player.map(|(id, mesh, t)| Player::bind(&self.project, id, mesh, t)),
-            direction: Vec3::ZERO,
-            controlled: player.map(|(id, _, _)| id).or(self.selected),
-            time: 0.0,
-        });
         let mut playback = None;
-        for data in self
-            .project
-            .entities()
-            .values()
-            .filter(|d| !d.components.hidden)
-        {
-            if let Some(r) = data
-                .components
-                .sound
-                .and_then(|key| self.project.resources().get(&key))
-                && let Some(clip) = self.library.clips.get(&r.source)
-            {
+        for r in rengine_game::sounds(&self.project) {
+            if let Some(clip) = self.library.clips.get(&r.source) {
                 if playback.is_none() {
                     playback = rengine_audio::Playback::start();
                 }
@@ -389,8 +194,7 @@ impl EditorSession {
         }
         self.play = Some(PlaySession {
             _playback: playback,
-            simulation: Simulation::new(world, |schedule| schedule.add_system(fixed_update))?,
-            objects,
+            game,
             physics: PhysicsWorld::default(),
             clips: ClipPool::new()?,
             restore_camera,
@@ -961,117 +765,54 @@ impl EditorSession {
     }
 
     fn player(&self) -> Option<&Player> {
-        self.play
-            .as_ref()?
-            .simulation
-            .world()
-            .get_resource::<Controls>()?
-            .player
-            .as_ref()
+        self.play.as_ref()?.game.player()
     }
 
-    pub(super) fn round(&self) -> Option<&crate::game::Round> {
-        self.play
-            .as_ref()?
-            .simulation
-            .world()
-            .get_resource::<Controls>()?
-            .round
-            .as_ref()
+    pub(super) fn round(&self) -> Option<&Round> {
+        self.play.as_ref()?.game.round()
     }
     pub(super) fn player_pose(&self) -> Option<(EntityUid, rengine_assets::Locomotion)> {
         self.player().map(|p| (p.mesh, p.animation))
     }
 
     pub(super) fn live_transform(&self, id: EntityUid) -> Option<Transform> {
-        let play = self.play.as_ref()?;
-        play.objects.iter().find_map(|&key| {
-            let obj = play.simulation.world().get::<Primitive>(key)?;
-            (obj.id == id && !obj.collected).then_some(obj.instance.transform)
+        self.play.as_ref()?.game.transform(id)
+    }
+
+    /// Objects of the running scene that have a visible shape.
+    fn live(&self) -> impl Iterator<Item = (EntityUid, &SceneEntity, Transform)> {
+        let objects = self.play.iter().flat_map(|play| play.game.objects());
+        objects.filter_map(|(id, transform)| {
+            let data = self.project.entities().get(&id)?;
+            let c = &data.components;
+            (!c.hidden && !c.marker()).then_some((id, data, transform))
         })
     }
 
     pub(super) fn play_pick(&self, rect: egui::Rect, pos: egui::Pos2) -> Option<EntityUid> {
-        let play = self.play.as_ref()?;
-        self.camera.pick_live(
-            rect,
-            pos,
-            play.objects.iter().filter_map(|&key| {
-                let item = play.simulation.world().get::<Primitive>(key)?;
-                let c = self.project.entities().get(&item.id)?.components;
-                (!item.collected && !c.hidden && !c.marker()).then_some((
-                    item.id,
-                    item.instance.shape,
-                    item.instance.transform,
-                ))
-            }),
-        )
+        let shapes = self.live().map(|(id, data, t)| (id, data.shape, t));
+        self.camera.pick_live(rect, pos, shapes)
     }
     pub(super) fn navigate_to(&mut self, point: Vec3) {
-        if let Some(play) = &mut self.play
-            && let Some(mut controls) = play.simulation.world_mut().get_resource_mut::<Controls>()
-            && let Some(game) = &mut controls.round
-        {
-            game.target = Some(point);
+        if let Some(play) = &mut self.play {
+            play.game.navigate_to(point);
         }
     }
     pub(super) fn player_input(&mut self, run: bool, jump: bool) {
-        if let Some(play) = &mut self.play
-            && let Some(mut c) = play.simulation.world_mut().get_resource_mut::<Controls>()
-        {
-            c.run = run;
-            c.jump |= jump;
+        if let Some(play) = &mut self.play {
+            play.game.buttons(run, jump);
         }
     }
 
     pub(super) fn advance(&mut self, dt: Duration, direction: Vec3) -> Result<(), EditorError> {
         if let Some(play) = &mut self.play {
-            // Keep a short key tap until at least one fixed update consumes it.
-            if direction != Vec3::ZERO {
-                let mut controls = play
-                    .simulation
-                    .world_mut()
-                    .get_resource_mut::<Controls>()
-                    .ok_or(EditorError::MissingInput)?;
-                controls.direction = if controls.player.is_some() || controls.round.is_some() {
-                    self.camera.ground_direction(direction)
-                } else {
-                    direction.normalize_or_zero()
-                };
-            }
-            if play.simulation.advance(dt)? > 0 {
-                play.simulation
-                    .world_mut()
-                    .get_resource_mut::<Controls>()
-                    .ok_or(EditorError::MissingInput)?
-                    .direction = Vec3::ZERO;
-            }
-            if self.selected.is_some_and(|id| {
-                play.objects.iter().any(|&key| {
-                    play.simulation
-                        .world()
-                        .get::<Primitive>(key)
-                        .is_some_and(|o| o.id == id && o.collected)
-                })
-            }) {
+            play.game.advance(dt, direction, &self.camera.view)?;
+            if self.selected.is_some_and(|id| play.game.collected(id)) {
                 self.selected = None;
                 self.files.view.extra.clear();
             }
-            if self.camera.fly
-                || self
-                    .project
-                    .entities()
-                    .values()
-                    .any(|d| d.components.camera && !d.components.hidden)
-            {
-                return Ok(());
-            }
-            if let Some(player) = self.player() {
-                let pos = player.position;
-                self.camera.follow(pos);
-            } else if let Some(game) = self.round() {
-                let pos = game.position;
-                self.camera.follow(pos - Vec3::Z * 1.9);
+            if !self.camera.fly {
+                play.game.follow(&mut self.camera.view);
             }
         }
         Ok(())
@@ -1155,21 +896,14 @@ impl EditorSession {
 
     pub(super) fn extract(&self, preview: Option<(EntityUid, Transform)>, out: &mut Vec<Instance>) {
         out.clear();
-        if let Some(play) = &self.play {
-            for &entity in &play.objects {
-                if let Some(item) = play.simulation.world().get::<Primitive>(entity)
-                    && !item.collected
-                {
-                    let c = self.project.entities()[&item.id].components;
-                    if !c.hidden && !c.marker() {
-                        out.push(Instance {
-                            selected: self.selected == Some(item.id)
-                                || self.files.view.extra.contains(&item.id),
-                            ..item.instance
-                        });
-                    }
-                }
-            }
+        if self.play.is_some() {
+            out.extend(self.live().map(|(id, data, transform)| Instance {
+                transform,
+                ..instance(
+                    data,
+                    self.selected == Some(id) || self.files.view.extra.contains(&id),
+                )
+            }));
         } else {
             let poses = self.poses(preview);
             for (&id, data) in self.visible_scene().entities() {
@@ -1184,10 +918,8 @@ impl EditorSession {
             }
         }
         for draw in out {
-            if let Shape::Mesh(id) = draw.shape
-                && let Some(r) = self.visible_scene().resources().get(&id)
-            {
-                draw.shape = Shape::Mesh(r.source);
+            if let Shape::Mesh(id) = draw.shape {
+                draw.shape = Shape::Mesh(rengine_game::source(self.visible_scene(), id));
             }
             if let Some(t) = draw.texture {
                 draw.texture = self.visible_scene().resources().get(&t).map(|r| r.source);

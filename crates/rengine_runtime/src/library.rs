@@ -3,7 +3,6 @@ use crate::{
     EditorSession,
     projects::{atomic, read},
 };
-use base64::Engine;
 use egui::ColorImage;
 use glam::{Quat, Vec3};
 use rengine_assets::{MAX_GLB_BYTES, Model};
@@ -11,8 +10,13 @@ use rengine_core::{
     EntityUid as Id, Kind, ProjectSnapshot, Resource, SceneEntity, SceneError, SceneOp, Shape,
     Transform,
 };
+use rengine_game::{
+    media::{self, Media},
+    project::{digest, source_path},
+};
+pub(super) use rengine_game::media::FORMAT;
+use rengine_game::media::{BAD, LIMIT};
 use rengine_ui::Notice;
-use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, VecDeque},
@@ -29,11 +33,8 @@ mod thumbnail;
 type Result<T> = std::result::Result<T, &'static str>;
 /// The scene can refuse a finished import with its own message.
 type Placed<T> = std::result::Result<T, Cow<'static, str>>;
-pub(super) const FORMAT: &str = "Choose a GLB, glTF with embedded data, PNG, JPEG or PCM WAV file. Export other models from Blender as glTF Binary (.glb).";
 pub(super) const FOLDER: &str = "Drop the files inside the folder instead of the folder.";
 pub(super) const NEEDS_OBJECT: &str = "Drop a texture or sound onto an object.";
-const BAD: &str = "The file is damaged or refers to other files. Embed textures and buffers, then export it as GLB.";
-const LIMIT: &str = "Import limit reached (64 MiB per file, 256 MiB in total, 32 assets, 4096 px).";
 /// Files accepted from one drop.
 pub(super) const QUEUE: usize = 32;
 #[derive(Clone, Copy)]
@@ -146,117 +147,29 @@ fn read_source(path: &Path, progress: &AtomicU8) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn embedded(bytes: &[u8]) -> Result<Vec<u8>> {
-    let mut doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| BAD)?;
-    let buffers = doc["buffers"].as_array_mut().ok_or(BAD)?;
-    if buffers.len() != 1 {
-        return Err(BAD);
-    }
-    let uri = buffers[0]
-        .as_object_mut()
-        .ok_or(BAD)?
-        .remove("uri")
-        .ok_or(BAD)?;
-    let mut bin = base64::engine::general_purpose::STANDARD
-        .decode(
-            uri.as_str()
-                .and_then(|u| {
-                    u.strip_prefix("data:application/octet-stream;base64,")
-                        .or_else(|| u.strip_prefix("data:application/gltf-buffer;base64,"))
-                })
-                .ok_or(BAD)?,
-        )
-        .map_err(|_| BAD)?;
-    let mut json = serde_json::to_vec(&doc).map_err(|_| BAD)?;
-    json.resize(json.len().next_multiple_of(4), b' ');
-    bin.resize(bin.len().next_multiple_of(4), 0);
-    let len = json.len() + bin.len() + 28;
-    if len > MAX_GLB_BYTES {
-        return Err(LIMIT);
-    }
-    let mut out = b"glTF".to_vec();
-    for n in [2, len as u32, json.len() as u32, 0x4e4f534a] {
-        out.extend(n.to_le_bytes());
-    }
-    out.extend(json);
-    out.extend((bin.len() as u32).to_le_bytes());
-    out.extend(b"BIN\0");
-    out.extend(bin);
-    Ok(out)
-}
+/// Decode a file and draw its preview.
 fn decode(data: Vec<u8>) -> Result<Decoded> {
-    if data.len() > MAX_GLB_BYTES {
-        return Err(LIMIT);
-    }
-    let mut model = None;
-    let mut image = None;
-    let mut clip = None;
-    let kind;
-    let thumb;
-    if data.starts_with(b"glTF") || data.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{') {
-        let converted;
-        let src = if data.starts_with(b"glTF") {
-            &data
-        } else {
-            converted = embedded(&data)?;
-            &converted
-        };
-        let mesh = Model::from_glb(src).map_err(|_| BAD)?;
-        thumb = thumbnail::model(&mesh);
-        model = Some(Arc::new(mesh));
-        kind = Kind::Model;
-    } else if data.starts_with(b"RIFF") {
-        if data.len() < 44
-            || &data[8..16] != b"WAVEfmt "
-            || data[20..22] != [1, 0]
-            || !matches!(data[22..24], [1 | 2, 0])
-            || data[34..36] != [16, 0]
-            || &data[36..40] != b"data"
-            || u32::from_le_bytes(data[40..44].try_into().map_err(|_| BAD)?) as usize
-                != data.len() - 44
-        {
-            return Err("Use a 16-bit PCM WAV file.");
+    let media = media::decode(&data)?;
+    let kind = media.kind();
+    let digest = digest(&data);
+    let (mut model, mut image, mut clip) = (None, None, None);
+    let thumb = match media {
+        Media::Model(mesh) => {
+            let thumb = thumbnail::model(&mesh);
+            model = Some(Arc::new(mesh));
+            thumb
         }
-        let rate = u32::from_le_bytes(data[24..28].try_into().map_err(|_| BAD)?);
-        let align = usize::from(data[22]) * 2;
-        if !(8000..=192000).contains(&rate)
-            || data.len() <= 44
-            || data.len() > 16 << 20
-            || !(data.len() - 44).is_multiple_of(align)
-            || data[32..34] != (align as u16).to_le_bytes()
-            || data[28..32] != (rate * align as u32).to_le_bytes()
-            || data[16..20] != 16u32.to_le_bytes()
-            || data[4..8] != ((data.len() - 8) as u32).to_le_bytes()
-        {
-            return Err("Use a 16-bit PCM WAV file with 8–192 kHz and up to 16 MiB.");
+        Media::Texture(picture) => {
+            let thumb = thumbnail::texture(&picture);
+            let (width, height) = (picture.width(), picture.height());
+            image = Some((width, height, picture.into_rgba8().into_raw()));
+            thumb
         }
-        thumb = thumbnail::waveform(&data[44..]);
-        clip =
-            Some(rengine_audio::LocalClip::decode(&data).ok_or("Could not decode the WAV file.")?);
-        kind = Kind::Audio;
-    } else {
-        let format = image::guess_format(&data).map_err(|_| FORMAT)?;
-        if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
-            return Err(FORMAT);
+        Media::Audio(sound) => {
+            clip = Some(sound);
+            thumbnail::waveform(&data[44..])
         }
-        let mut reader = image::ImageReader::with_format(std::io::Cursor::new(&data), format);
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(4096);
-        limits.max_image_height = Some(4096);
-        limits.max_alloc = Some(100 << 20);
-        reader.limits(limits);
-        let decoded = reader
-            .decode()
-            .map_err(|_| "The image is damaged or larger than 4096 pixels.")?;
-        thumb = thumbnail::texture(&decoded);
-        image = Some((
-            decoded.width(),
-            decoded.height(),
-            decoded.into_rgba8().into_raw(),
-        ));
-        kind = Kind::Texture;
-    }
-    let digest = Sha256::digest(&data).into();
+    };
     Ok(Decoded {
         data,
         kind,
@@ -266,14 +179,6 @@ fn decode(data: Vec<u8>) -> Result<Decoded> {
         thumb,
         digest,
     })
-}
-fn path(dir: &Path, id: Id) -> Result<PathBuf> {
-    Ok(dir.join("assets").join(format!(
-        "{}.source",
-        serde_json::to_string(&id)
-            .map_err(|_| BAD)?
-            .trim_matches('"')
-    )))
 }
 impl Library {
     pub fn remove(&mut self, id: Id) {
@@ -318,7 +223,7 @@ impl Library {
     ) -> Result<Self> {
         let mut lib = Self::default();
         for (&id, r) in scene.resources() {
-            let decoded = read(&path(dir, r.source)?, MAX_GLB_BYTES).and_then(decode);
+            let decoded = read(&source_path(dir, r.source), MAX_GLB_BYTES).and_then(decode);
             match decoded {
                 Ok(d) if d.kind == r.kind && d.digest == r.digest => {
                     lib.insert(r.source, d, models)?
@@ -341,7 +246,7 @@ impl Library {
             let Some(data) = self.sources.get(&r.source) else {
                 continue;
             };
-            let file = path(dir, r.source)?;
+            let file = source_path(dir, r.source);
             if file.exists() {
                 if &read(&file, MAX_GLB_BYTES)? != data {
                     return Err("An asset changed on disk. It was not overwritten.");
@@ -799,7 +704,7 @@ mod tests {
     }
     #[test]
     fn embedded_and_binary_share_decoder() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let glb = embedded(include_bytes!("../tests/fixtures/Kristal.gltf"))?;
+        let glb = media::embedded(include_bytes!("../tests/fixtures/Kristal.gltf"))?;
         assert_eq!(decode(glb)?.model.ok_or("model")?.triangles(), 8);
         Ok(())
     }

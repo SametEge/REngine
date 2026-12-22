@@ -3,51 +3,28 @@ use crate::{EditorSession, game, interaction::Camera, starter};
 use rengine_ai::provider::profiles::now;
 use rengine_assets::Model;
 use rengine_core::{EntityUid, Gameplay, ProjectSnapshot, Shape};
+pub(super) use rengine_game::project::read;
+use rengine_game::project::{
+    Asset, Document, INVALID, MAX_SCENE, MISSING, Result, SCENE, digest, model_path, models,
+    valid_name,
+};
 use rengine_ui::{
     Notice, Panels,
     hub::{Command, Recent, Score, Screen, Template, View},
 };
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-type Result<T> = std::result::Result<T, &'static str>;
 const STORAGE: &str = "Could not write the file. Check the location, free space and permissions.";
-const INVALID: &str =
-    "The scene is damaged or not supported by this version. The file was not changed.";
-const MISSING: &str = "Could not find the folder or scene.json. Choose the new location.";
 const PINE_ID: Uuid = Uuid::from_u128(0x1caf0ff1_a996_43d6_b361_6ea418d634b7);
-const MAX: usize = 16 << 20;
 
-#[derive(Serialize, Deserialize, Clone)]
-struct Asset {
-    digest: [u8; 32],
-    character: bool,
-}
-#[derive(Serialize, Deserialize)]
-struct Document {
-    #[serde(default)]
-    version: u32,
-    #[serde(default)]
-    id: Option<Uuid>,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    assets: BTreeMap<EntityUid, Asset>,
-    #[serde(default)]
-    flames: Vec<EntityUid>,
-    // A legacy snapshot already has these fields at the top level.
-    #[serde(flatten)]
-    scene: ProjectSnapshot,
-}
 #[derive(Default)]
 pub(super) struct Projects {
     pub view: View,
@@ -63,22 +40,6 @@ pub(super) struct Projects {
     pub exit: bool,
     pub reset_panels: bool,
 }
-pub(super) fn read(path: &Path, max: usize) -> Result<Vec<u8>> {
-    let meta = fs::symlink_metadata(path).map_err(|_| MISSING)?;
-    if !meta.is_file() || meta.len() > max as u64 {
-        return Err(INVALID);
-    }
-    let mut bytes = vec![];
-    fs::File::open(path)
-        .map_err(|_| MISSING)?
-        .take(max as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| INVALID)?;
-    if bytes.len() > max {
-        return Err(INVALID);
-    }
-    Ok(bytes)
-}
 pub(super) fn atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     let mut staged = NamedTempFile::new_in(path.parent().ok_or(STORAGE)?).map_err(|_| STORAGE)?;
     staged.write_all(bytes).map_err(|_| STORAGE)?;
@@ -91,35 +52,12 @@ pub(super) fn atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     .map_err(|_| STORAGE)?;
     Ok(())
 }
-fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.trim() == s
-        && !s.ends_with('.')
-        && s.chars().count() <= 48
-        && s.chars()
-            .all(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(c))
-}
-fn hash(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-fn asset_path(folder: &Path, id: EntityUid) -> Result<PathBuf> {
-    let name = serde_json::to_string(&id).map_err(|_| INVALID)?;
-    Ok(folder
-        .join("assets")
-        .join(format!("{}.glb", name.trim_matches('"'))))
-}
 fn references(scene: &ProjectSnapshot) -> BTreeSet<EntityUid> {
-    scene
-        .all_objects()
-        .filter_map(|d| match d.shape {
-            Shape::Mesh(id) if !scene.resources().contains_key(&id) => Some(id),
-            _ => None,
-        })
-        .collect()
+    models(scene, scene.all_objects())
 }
 fn legacy_id(bytes: &[u8]) -> Uuid {
     let mut id = [0; 16];
-    id.copy_from_slice(&Sha256::digest(bytes)[..16]);
+    id.copy_from_slice(&digest(bytes)[..16]);
     Uuid::from_bytes(id)
 }
 impl Projects {
@@ -139,7 +77,7 @@ impl Projects {
             }
         }
         for row in &mut self.view.recent {
-            row.missing = !row.folder.join("scene.json").is_file()
+            row.missing = !row.folder.join(SCENE).is_file()
         }
     }
     fn remember(&mut self, row: Option<Recent>, id: Uuid) -> Result<()> {
@@ -202,7 +140,7 @@ impl EditorSession {
                 .map_err(|_| STORAGE)?;
                 fs::create_dir_all(&self.files.view.parent).map_err(|_| STORAGE)?;
                 fs::create_dir(&folder).map_err(|_| STORAGE)?;
-                atomic(&folder.join("scene.json"), &bytes, false)
+                atomic(&folder.join(SCENE), &bytes, false)
             };
             let recent = Recent {
                 id: PINE_ID,
@@ -302,11 +240,11 @@ impl EditorSession {
                 STORAGE
             }
         })?;
-        atomic(&folder.join("scene.json"), &bytes, false)?;
+        atomic(&folder.join(SCENE), &bytes, false)?;
         self.open_project(folder, None)
     }
     fn open_project(&mut self, path: PathBuf, expected: Option<Uuid>) -> Result<()> {
-        let folder = if path.file_name().is_some_and(|s| s == "scene.json") && !path.is_dir() {
+        let folder = if path.file_name().is_some_and(|s| s == SCENE) && !path.is_dir() {
             path.parent().ok_or(MISSING)?.to_owned()
         } else {
             path
@@ -314,17 +252,8 @@ impl EditorSession {
         if !folder.is_absolute() {
             return Err("Choose the full path of the project folder.");
         }
-        let bytes = read(&folder.join("scene.json"), MAX)?;
-        let mut doc: Document = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
-        doc.scene.open_startup().map_err(|_| INVALID)?;
-        if doc.version > 1
-            || doc.scene.all_objects().count() > 50000
-            || doc.assets.len() > 32
-            || doc.flames.len() > 512
-            || doc.version == 1 && (doc.id.is_none() || !valid_name(&doc.name))
-        {
-            return Err(INVALID);
-        }
+        let bytes = read(&folder.join(SCENE), MAX_SCENE)?;
+        let doc = Document::parse(&bytes)?;
         let id = doc.id.unwrap_or_else(|| legacy_id(&bytes));
         if id.is_nil() || expected.is_some_and(|old| old != id) {
             return Err("This folder belongs to another project. Choose the correct location.");
@@ -341,14 +270,14 @@ impl EditorSession {
         for asset in refs {
             let meta = doc.assets.get(&asset);
             let data = read(
-                &asset_path(&folder, asset)?,
+                &model_path(&folder, asset),
                 budget.min(rengine_assets::MAX_GLB_BYTES),
             );
             let Ok(data) = data else {
                 missing.push(asset);
                 continue;
             };
-            if meta.is_some_and(|a| a.digest != hash(&data)) {
+            if meta.is_some_and(|a| a.digest != digest(&data)) {
                 missing.push(asset);
                 continue;
             }
@@ -397,7 +326,7 @@ impl EditorSession {
         self.studio.switch_project(&key);
         self.grid = self.studio.view.settings.project.grid;
         self.camera = if game::Round::from_scene(&self.project).is_some() {
-            Camera::course()
+            Camera::at(rengine_game::View::course())
         } else {
             Camera::default()
         };
@@ -414,7 +343,7 @@ impl EditorSession {
         self.files.view.missing = missing;
         self.files.folder = folder;
         self.files.id = id;
-        self.files.original = Some(Sha256::digest(&bytes).into());
+        self.files.original = Some(digest(&bytes));
         self.files.saved = self.project.clone();
         self.files.compared = None;
         self.files.view.screen = Screen::Editor;
@@ -425,7 +354,7 @@ impl EditorSession {
     }
     fn save_project(&mut self) -> Result<()> {
         let f = &mut self.files;
-        let scene = f.folder.join("scene.json");
+        let scene = f.folder.join(SCENE);
         let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -433,7 +362,7 @@ impl EditorSession {
             .open(f.folder.join(".edit.lock"))
             .map_err(|_| STORAGE)?;
         lock.try_lock().map_err(|_| STORAGE)?;
-        if f.original != Some(Sha256::digest(read(&scene, MAX)?).into()) {
+        if f.original != Some(digest(&read(&scene, MAX_SCENE)?)) {
             return Err(
                 "The scene changed on disk. Your open work is safe and the file was not overwritten.",
             );
@@ -446,7 +375,7 @@ impl EditorSession {
         }
         for asset in refs {
             if let Some(data) = self.studio.blobs.get(&asset) {
-                let path = asset_path(&f.folder, asset)?;
+                let path = model_path(&f.folder, asset);
                 fs::create_dir_all(f.folder.join("assets")).map_err(|_| STORAGE)?;
                 if path.exists() {
                     if &read(&path, rengine_assets::MAX_GLB_BYTES)? != data.as_ref() {
@@ -458,7 +387,7 @@ impl EditorSession {
                 assets.insert(
                     asset,
                     Asset {
-                        digest: hash(data),
+                        digest: digest(data),
                         character: self.studio.models.get(&asset).is_some_and(|m| m.playable()),
                     },
                 );
@@ -475,11 +404,11 @@ impl EditorSession {
             flames: self.flames.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&doc).map_err(|_| STORAGE)?;
-        if bytes.len() > MAX || doc.scene.all_objects().count() > 50000 || !valid_name(&doc.name) {
+        if bytes.len() > MAX_SCENE || doc.scene.all_objects().count() > 50000 || !valid_name(&doc.name) {
             return Err(INVALID);
         }
         atomic(&scene, &bytes, true)?;
-        f.original = Some(Sha256::digest(&bytes).into());
+        f.original = Some(digest(&bytes));
         f.assets = doc.assets;
         f.saved = doc.scene;
         f.compared = None;

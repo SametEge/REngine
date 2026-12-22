@@ -18,13 +18,13 @@ tempfile = "3.27"
 tokio.workspace = true
 rengine_core.workspace = true
 rengine_assets.workspace = true
-bevy_ecs.workspace = true
 egui.workspace = true
 glam.workspace = true
 pollster.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 rengine_ecs.workspace = true
+rengine_game.workspace = true
 rengine_render.workspace = true
 rengine_ui.workspace = true
 rengine_physics.workspace = true
@@ -33,7 +33,6 @@ rengine_ai.workspace = true
 rengine_collab.workspace = true
 winit.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["png","jpeg"] }
-base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
 device_query = "4.0.1"

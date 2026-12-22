@@ -3,8 +3,9 @@
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
 use glam::{Mat4, Quat, Vec3};
 use rengine_core::{EntityUid, Transform};
+use rengine_game::Ray;
 
-use super::{AXES, Ray};
+use super::AXES;
 
 pub(super) const ROTATE: u8 = 1;
 pub(super) const SCALE: u8 = 2;

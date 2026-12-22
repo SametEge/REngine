@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 use egui::{Painter, Pos2, Rect, Vec2};
 use glam::{Mat4, Vec3};
 use rengine_core::{EntityUid, ProjectSnapshot, Transform};
+use rengine_game::NEAR;
 use rengine_ui::{Host, MARKER};
-
-use super::NEAR;
 
 struct Marker {
     id: EntityUid,

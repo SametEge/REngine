@@ -555,8 +555,8 @@ fn noclip_turns_both_ways_outside_the_viewport_in_edit_and_play() -> Test {
         a.click(a.locate("Fly")?);
         let view = a.viewport;
         let eye = a.e.camera.eye();
-        let ahead = a.e.camera.ground_direction(Vec3::NEG_Z);
-        let right = a.e.camera.ground_direction(Vec3::X);
+        let ahead = a.e.camera.view.ground_direction(Vec3::NEG_Z);
+        let right = a.e.camera.view.ground_direction(Vec3::X);
         for side in [-1., 1.] {
             let outside = view.center() + vec2(side * (view.width() * 0.5 + 80.), 0.);
             assert!(!view.contains(outside));
@@ -564,7 +564,7 @@ fn noclip_turns_both_ways_outside_the_viewport_in_edit_and_play() -> Test {
                 Event::PointerMoved(outside),
                 Event::MouseMoved(vec2(side * 100., 0.)),
             ]);
-            let turned = a.e.camera.ground_direction(Vec3::NEG_Z);
+            let turned = a.e.camera.view.ground_direction(Vec3::NEG_Z);
             assert!(turned.dot(right) * side > 0.3);
             assert_eq!(a.cursor, egui::CursorIcon::None);
             // The return turn has no absolute cursor position at all.
@@ -572,7 +572,7 @@ fn noclip_turns_both_ways_outside_the_viewport_in_edit_and_play() -> Test {
                 Event::PointerGone,
                 Event::MouseMoved(vec2(-side * 100., 0.)),
             ]);
-            assert!((a.e.camera.ground_direction(Vec3::NEG_Z) - ahead).length() < 0.001);
+            assert!((a.e.camera.view.ground_direction(Vec3::NEG_Z) - ahead).length() < 0.001);
             assert!((a.e.camera.eye() - eye).length() < 0.001);
         }
         a.events(vec![key(Key::Escape, true)]);

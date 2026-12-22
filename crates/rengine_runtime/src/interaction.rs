@@ -7,12 +7,11 @@ use gizmo::{Drag, Gizmo};
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Color32, CursorIcon, Key, Painter, PointerButton, Pos2, Rect, Response, Stroke, Vec2};
-use glam::{DVec3, Mat4, Quat, Vec3, camera::rh};
+use glam::{Mat4, Quat, Vec3};
 use rengine_core::{EntityUid, ProjectSnapshot, Shape, Transform};
+use rengine_game::{NEAR, Ray, View};
 use rengine_ui::{Action, command_click};
 
-const NEAR: f32 = 0.03;
-const FAR: f32 = 8192.0;
 const AXES: [(Vec3, &str, Color32); 3] = [
     (Vec3::X, "X", Color32::from_rgb(255, 117, 115)),
     (Vec3::Y, "Y", Color32::from_rgb(126, 231, 152)),
@@ -25,47 +24,27 @@ pub(crate) struct InteractionResult {
     pub(crate) preview: Option<(EntityUid, Transform)>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Camera {
     pub(crate) fly: bool,
     pub(crate) tool: u8,
     pub(crate) local: bool,
     pub(crate) snap: bool,
-    pivot: Vec3,
-    distance: f32,
-    yaw: f32,
-    pitch: f32,
+    pub(crate) view: View,
     drag: Option<Drag>,
 }
 
-impl Default for Camera {
-    fn default() -> Self {
-        Self {
-            pivot: Vec3::Y,
-            distance: 14.0,
-            yaw: 25_f32.to_radians(),
-            pitch: 26_f32.to_radians(),
-            drag: None,
-            fly: false,
-            tool: 0,
-            local: false,
-            snap: false,
-        }
-    }
+/// Points of a panel as the camera counts them.
+fn point(v: Vec2) -> glam::Vec2 {
+    glam::Vec2::new(v.x, v.y)
 }
 
 impl Camera {
-    pub(crate) fn course() -> Self {
+    /// Look at the scene from `view` with the first tool.
+    pub(crate) fn at(view: View) -> Self {
         Self {
-            yaw: 0.,
-            pitch: 0.83,
-            distance: 16.,
-            pivot: Vec3::ZERO,
-            drag: None,
-            fly: false,
-            tool: 0,
-            local: false,
-            snap: false,
+            view,
+            ..Self::default()
         }
     }
     /// Return to the first view without changing the selected tool.
@@ -77,36 +56,14 @@ impl Camera {
             ..Self::default()
         };
     }
-    fn orientation(&self) -> Quat {
-        Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch)
-    }
-
-    // Keep the diorama in view when the user narrows the central panel.
-    fn slope(aspect: f32) -> f32 {
-        0.33 * (1.5 / aspect).max(1.0)
-    }
-
     pub(crate) fn view_projection(&self, aspect: f32) -> Mat4 {
-        let aspect = aspect.max(0.001);
-        let vertical_fov = 2.0 * Self::slope(aspect).atan();
-        let forward = self.orientation() * Vec3::NEG_Z;
-        let eye = self.pivot - forward * self.distance;
-        rh::proj::directx::perspective(vertical_fov, aspect, NEAR, FAR)
-            * rh::view::look_to_mat4(eye, forward, Vec3::Y)
+        self.view.view_projection(aspect)
     }
 
     pub(crate) fn focus(&mut self, transform: &Transform) {
-        self.pivot = transform.translation.into();
-        self.distance = (Vec3::from(transform.scale).max_element() * 2.6).max(0.3);
+        self.view.pivot = transform.translation.into();
+        self.view.distance = (Vec3::from(transform.scale).max_element() * 2.6).max(0.3);
         self.drag = None;
-    }
-
-    pub(crate) fn follow(&mut self, position: Vec3) {
-        self.pivot = position;
-    }
-
-    pub(crate) fn ground_direction(&self, direction: Vec3) -> Vec3 {
-        Quat::from_rotation_y(self.yaw) * direction.normalize_or_zero()
     }
 
     /// Clicked point on the level the player walks on.
@@ -118,28 +75,9 @@ impl Camera {
             .plane(Vec3::Y * height, Vec3::Y)
     }
     fn ray(&self, rect: Rect, pos: Pos2) -> Ray {
-        Self::ray_from(self.eye(), self.yaw, self.pitch, rect, pos)
-    }
-    fn ray_from(origin: Vec3, yaw: f32, pitch: f32, rect: Rect, pos: Pos2) -> Ray {
-        let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
-        let delta =
-            (pos - rect.center()) * (2.0 * Self::slope(rect.aspect_ratio()) / rect.height());
-        Ray {
-            origin,
-            direction: rot * Vec3::new(delta.x, -delta.y, -1.0).normalize(),
-        }
+        self.view.ray(point(rect.size()), point(pos - rect.min))
     }
 
-    pub(crate) fn from_marker(t: Transform) -> Self {
-        let (yaw, pitch, _) = Quat::from_array(t.rotation).to_euler(glam::EulerRot::YXZ);
-        let mut c = Self {
-            yaw,
-            pitch: (-pitch).clamp(-1.54, 1.54),
-            ..Self::default()
-        };
-        c.pivot = Vec3::from(t.translation) + c.orientation() * Vec3::NEG_Z * c.distance;
-        c
-    }
     pub(crate) fn surface(
         &self,
         rect: Rect,
@@ -173,8 +111,9 @@ impl Camera {
         let matrix = self.view_projection(rect.aspect_ratio());
         marker::draw(painter, rect, matrix, project, poses, chosen);
     }
+    #[cfg(test)]
     pub(super) fn eye(&self) -> Vec3 {
-        self.pivot + self.orientation() * Vec3::Z * self.distance
+        self.view.eye()
     }
     pub(super) fn pick_live(
         &self,
@@ -228,15 +167,16 @@ impl Camera {
                 viewport.ctx.input(|i| {
                     // Relative counts keep arriving at the cursor lock point.
                     let delta = i.pointer.motion().unwrap_or_default();
-                    let eye = self.pivot + self.orientation() * Vec3::Z * self.distance;
-                    self.yaw = (self.yaw - delta.x * 0.004).rem_euclid(std::f32::consts::TAU);
-                    self.pitch = (self.pitch + delta.y * 0.004).clamp(-1.54, 1.54);
-                    let rot = self.orientation();
+                    let view = &mut self.view;
+                    let eye = view.eye();
+                    view.yaw = (view.yaw - delta.x * 0.004).rem_euclid(std::f32::consts::TAU);
+                    view.pitch = (view.pitch + delta.y * 0.004).clamp(-1.54, 1.54);
+                    let rot = view.orientation();
                     let down = |k| f32::from(i.key_down(k));
                     let motion = rot
                         * Vec3::new(down(Key::D) - down(Key::A), 0., down(Key::S) - down(Key::W))
                         + Vec3::Y * (down(Key::Space) - f32::from(i.modifiers.shift));
-                    self.pivot = eye - rot * Vec3::Z * self.distance
+                    view.pivot = eye - rot * Vec3::Z * view.distance
                         + motion.normalize_or_zero() * dt.clamp(0., 0.1) * 5.;
                 });
             }
@@ -248,19 +188,18 @@ impl Camera {
         if orbit || pan {
             viewport.ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
+        let view = &mut self.view;
         if orbit {
-            self.yaw -= delta.x * 0.006;
-            self.pitch = (self.pitch + delta.y * 0.006).clamp(-1.54, 1.54);
+            view.orbit(point(delta));
         }
-        let rot = self.orientation();
+        let rot = view.orientation();
         if pan {
             let rect = viewport.rect;
-            let units = 2.0 * Self::slope(rect.aspect_ratio()) * self.distance / rect.height();
-            self.pivot += rot * Vec3::new(-delta.x, delta.y, 0.0) * units;
+            let units = 2.0 * View::slope(rect.aspect_ratio()) * view.distance / rect.height();
+            view.pivot += rot * Vec3::new(-delta.x, delta.y, 0.0) * units;
         }
         if viewport.hovered() {
-            let scroll = viewport.ctx.input(|input| input.smooth_scroll_delta.y);
-            self.distance = (self.distance * (-scroll * 0.003).exp()).clamp(0.15, 4000.0);
+            view.zoom(viewport.ctx.input(|input| input.smooth_scroll_delta.y));
         }
         if keyboard && (viewport.hovered() || orbit) {
             viewport.ctx.input(|input| {
@@ -271,9 +210,9 @@ impl Camera {
                         0.0,
                         held(Key::S) - held(Key::W),
                     ) + Vec3::Y * (held(Key::E) - held(Key::Q));
-                let speed = self.distance.clamp(1.5, 200.0)
+                let speed = view.distance.clamp(1.5, 200.0)
                     * if input.modifiers.shift { 1.5 } else { 0.45 };
-                self.pivot += motion.normalize_or_zero() * speed * dt.clamp(0.0, 0.1);
+                view.pivot += motion.normalize_or_zero() * speed * dt.clamp(0.0, 0.1);
             });
         }
     }
@@ -304,7 +243,7 @@ impl Camera {
             self.navigate(viewport, dt, keyboard);
         }
         let painter = ctx.layer_painter(viewport.layer_id).with_clip_rect(rect);
-        draw_compass(&painter, self.orientation(), rect);
+        draw_compass(&painter, self.view.orientation(), rect);
         if self.fly || playing {
             self.drag = None;
             return result;
@@ -324,7 +263,8 @@ impl Camera {
             return result;
         }
         let projection = self.view_projection(rect.aspect_ratio());
-        let (eye, tool, local) = (self.eye(), self.tool, self.local);
+        let (view, tool, local) = (self.view, self.tool, self.local);
+        let eye = view.eye();
         let widget = |t: Transform| Gizmo::new(rect, projection, eye, tool, &t, local);
         let started = viewport.drag_started_by(PointerButton::Primary);
         let origin = if started {
@@ -381,7 +321,7 @@ impl Camera {
                 && target.is_some_and(|(id, t)| id == drag.id && t == drag.original)
                 && let Some(pos) = ctx.input(|i| i.pointer.interact_pos())
             {
-                let ray = Self::ray_from(eye, self.yaw, self.pitch, rect, pos);
+                let ray = view.ray(point(rect.size()), point(pos - rect.min));
                 if let Some((t, text)) = drag.follow(ray, pos) {
                     ctx.set_cursor_icon(CursorIcon::Grabbing);
                     target = Some((drag.id, t));
@@ -411,116 +351,6 @@ impl Camera {
         }
         result
     }
-}
-
-#[derive(Clone, Copy)]
-struct Ray {
-    origin: Vec3,
-    direction: Vec3,
-}
-
-impl Ray {
-    fn plane(self, point: Vec3, normal: Vec3) -> Option<Vec3> {
-        let denom = self.direction.dot(normal);
-        let distance = (point - self.origin).dot(normal) / denom;
-        (denom.abs() > 1e-4 && (NEAR..FAR).contains(&distance))
-            .then(|| self.origin + distance * self.direction)
-    }
-
-    fn pick(self, project: &ProjectSnapshot) -> Option<(EntityUid, Transform, Vec3)> {
-        project
-            .entities()
-            .iter()
-            .filter(|(_, d)| !d.components.hidden && !d.components.marker())
-            .filter_map(|(id, data)| {
-                let distance = self.intersect(data.shape, data.transform)?;
-                Some((*id, data.transform, distance))
-            })
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-            .map(|(id, t, distance)| (id, t, self.origin + self.direction * distance as f32))
-    }
-
-    fn intersect(self, shape: Shape, transform: Transform) -> Option<f64> {
-        // Transform both vectors into primitive space without normalizing the direction.
-        // This keeps distances in world units even for non-uniformly scaled objects.
-        let inverse = Quat::from_array(transform.rotation).conjugate();
-        let scale = Vec3::from(transform.scale);
-        let o = (inverse * (self.origin - Vec3::from(transform.translation)) / scale).as_dvec3();
-        let d = (inverse * self.direction / scale).as_dvec3();
-        let mut best = f64::INFINITY;
-        let mut hit = |t: f64| {
-            if (NEAR as f64..FAR as f64).contains(&t) {
-                best = best.min(t);
-            }
-        };
-        match shape {
-            Shape::Cube | Shape::Mesh(_) => {
-                let (mut near, mut far) = (f64::NEG_INFINITY, f64::INFINITY);
-                for (p, v) in o.to_array().into_iter().zip(d.to_array()) {
-                    if v == 0.0 {
-                        if p.abs() > 0.5 {
-                            return None;
-                        }
-                        continue;
-                    }
-                    let (a, b) = ((-0.5 - p) / v, (0.5 - p) / v);
-                    near = near.max(a.min(b));
-                    far = far.min(a.max(b));
-                }
-                if near <= far {
-                    hit(near);
-                    hit(far);
-                }
-            }
-            Shape::Plane => {
-                let t = -o.y / d.y;
-                let p = o + d * t;
-                if p.x.abs() <= 0.5 && p.z.abs() <= 0.5 {
-                    hit(t);
-                }
-            }
-            Shape::Sphere => {
-                for t in roots(d.dot(d), o.dot(d), o.dot(o) - 0.25) {
-                    hit(t);
-                }
-            }
-            Shape::Cylinder | Shape::Cone => {
-                let cone = shape == Shape::Cone;
-                let radial = |v: DVec3| v.x * v.x + v.z * v.z;
-                for y in [-0.5, 0.5] {
-                    let t = (y - o.y) / d.y;
-                    if (!cone || y < 0.0) && radial(o + d * t) <= 0.25 {
-                        hit(t);
-                    }
-                }
-                // Both surfaces have a radius linear in height, r(t) = r + t * dr.
-                let (r, dr) = if cone {
-                    (0.25 - 0.5 * o.y, -0.5 * d.y)
-                } else {
-                    (0.5, 0.0)
-                };
-                for t in roots(
-                    radial(d) - dr * dr,
-                    o.x * d.x + o.z * d.z - r * dr,
-                    radial(o) - r * r,
-                ) {
-                    if (o.y + d.y * t).abs() <= 0.5 {
-                        hit(t);
-                    }
-                }
-            }
-        }
-        best.is_finite().then_some(best)
-    }
-}
-
-// Solve a*t² + 2*b*t + c = 0. Non-finite candidates are discarded by the clip test.
-fn roots(a: f64, b: f64, c: f64) -> [f64; 2] {
-    if a.abs() < 1e-15 {
-        return [-0.5 * c / b, f64::INFINITY];
-    }
-    let discriminant = (b * b - a * c).sqrt();
-    [(-b - discriminant) / a, (-b + discriminant) / a]
 }
 
 fn draw_compass(painter: &Painter, orientation: Quat, rect: Rect) {
@@ -570,7 +400,7 @@ mod tests {
         for size in [vec2(940.0, 540.0), vec2(400.0, 600.0)] {
             let rect = Rect::from_min_size(pos2(226.0, 54.0), size);
             let matrix = camera.view_projection(rect.aspect_ratio());
-            for point in [camera.pivot, Vec3::new(-1.0, 2.0, 1.0)] {
+            for point in [camera.view.pivot, Vec3::new(-1.0, 2.0, 1.0)] {
                 let ndc = matrix.project_point3(point);
                 let screen = rect.center() + vec2(ndc.x, -ndc.y) * size * 0.5;
                 let ray = camera.ray(rect, screen);
@@ -579,40 +409,6 @@ mod tests {
                 assert!(to_point.dot(ray.direction) > 0.0);
             }
         }
-    }
-
-    #[test]
-    fn pick_primitives_in_world_distance_even_after_rotation_and_scaling() {
-        let ray = Ray {
-            origin: Vec3::Z * 5.0,
-            direction: Vec3::NEG_Z,
-        };
-        for shape in [Shape::Cube, Shape::Sphere, Shape::Cylinder] {
-            assert_eq!(ray.intersect(shape, IDENTITY), Some(4.5));
-        }
-        assert_eq!(ray.intersect(Shape::Cone, IDENTITY), Some(4.75));
-        assert_eq!(ray.intersect(Shape::Plane, IDENTITY), None);
-        let scaled = Transform {
-            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array(),
-            scale: [4.0, 0.1, 0.8],
-            ..IDENTITY
-        };
-        assert!(
-            ray.intersect(Shape::Cube, scaled)
-                .is_some_and(|t| (t - 3.0).abs() < 1e-5)
-        );
-        let down = Ray {
-            origin: Vec3::Y * 3.0,
-            direction: Vec3::NEG_Y,
-        };
-        assert_eq!(down.intersect(Shape::Plane, IDENTITY), Some(3.0));
-        assert_eq!(down.intersect(Shape::Cylinder, IDENTITY), Some(2.5));
-        let miss = Ray {
-            origin: Vec3::new(0.48, 0.48, 2.0),
-            ..ray
-        };
-        assert_eq!(miss.intersect(Shape::Sphere, IDENTITY), None);
-        assert_eq!(miss.intersect(Shape::Cone, IDENTITY), None);
     }
 
     #[test]
@@ -631,7 +427,7 @@ mod tests {
                     name: "Target".into(),
                     shape: Shape::Cube,
                     transform: Transform {
-                        translation: camera.pivot.into(),
+                        translation: camera.view.pivot.into(),
                         ..IDENTITY
                     },
                     color: [1.0; 3],

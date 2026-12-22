@@ -3687,6 +3687,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rengine_game"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bevy_ecs",
+ "glam 0.33.12",
+ "image",
+ "rengine_assets",
+ "rengine_audio",
+ "rengine_core",
+ "rengine_ecs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "rengine_physics"
 version = "0.1.0"
 dependencies = [
@@ -3711,8 +3731,6 @@ dependencies = [
 name = "rengine_runtime"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "bevy_ecs",
  "device_query",
  "egui",
  "glam 0.33.12",
@@ -3724,6 +3742,7 @@ dependencies = [
  "rengine_collab",
  "rengine_core",
  "rengine_ecs",
+ "rengine_game",
  "rengine_physics",
  "rengine_render",
  "rengine_ui",

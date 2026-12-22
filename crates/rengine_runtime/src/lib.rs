@@ -2,7 +2,6 @@
 
 mod application;
 mod frame;
-mod game;
 mod history;
 mod interaction;
 mod library;
@@ -10,6 +9,8 @@ mod projects;
 mod session;
 mod starter;
 mod studio;
+
+use rengine_game::course as game;
 
 pub use application::run;
 pub use rengine_core::PROTOCOL_VERSION;
@@ -65,7 +66,4 @@ pub enum EditorError {
     /// The disposable simulation cannot continue.
     #[error(transparent)]
     Simulation(#[from] rengine_ecs::SimulationError),
-    /// A required simulation resource is missing.
-    #[error("playtest input is unavailable")]
-    MissingInput,
 }

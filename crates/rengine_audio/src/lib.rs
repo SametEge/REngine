@@ -1,6 +1,6 @@
 //! Audio assets local to a single engine instance.
 
-use kira::sound::static_sound::StaticSoundData;
+use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use rengine_assets::{AssetPool, Handle};
 
 /// Decoded clips shared across sound instances.
@@ -20,14 +20,19 @@ impl LocalClip {
             .map(Self)
     }
 }
-/// Owns the device and all sound instances for one playtest.
-pub struct Playback(kira::AudioManager<kira::DefaultBackend>);
+/// Owns the device and all sound instances of one running scene.
+pub struct Playback {
+    manager: kira::AudioManager<kira::DefaultBackend>,
+    sounds: Vec<StaticSoundHandle>,
+}
 impl Playback {
     /// Create an output only when a scene has a clip to play.
     pub fn start() -> Option<Self> {
-        kira::AudioManager::new(kira::AudioManagerSettings::default())
-            .ok()
-            .map(Self)
+        let manager = kira::AudioManager::new(kira::AudioManagerSettings::default()).ok()?;
+        Some(Self {
+            manager,
+            sounds: vec![],
+        })
     }
     /// Enqueue a bounded local sound at the configured gain.
     pub fn play(&mut self, clip: &LocalClip, gain_db: i8, looped: bool) -> bool {
@@ -38,6 +43,30 @@ impl Playback {
         if looped {
             sound = sound.loop_region(..);
         }
-        self.0.play(sound).is_ok()
+        let started = self.manager.play(sound);
+        let playing = started.is_ok();
+        self.sounds.extend(started);
+        playing
+    }
+    /// Hold every sound at its place, or continue from there.
+    pub fn pause(&mut self, paused: bool) {
+        for sound in &mut self.sounds {
+            if paused {
+                sound.pause(kira::Tween::default());
+            } else {
+                sound.resume(kira::Tween::default());
+            }
+        }
+    }
+    /// Silence the output while the sounds keep running.
+    pub fn mute(&mut self, muted: bool) {
+        let volume = if muted {
+            kira::Decibels::SILENCE
+        } else {
+            kira::Decibels::IDENTITY
+        };
+        self.manager
+            .main_track()
+            .set_volume(volume, kira::Tween::default());
     }
 }

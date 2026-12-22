@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn model_preview_is_a_filled_shaded_shape() -> Result<(), Box<dyn std::error::Error>> {
         let bytes = include_bytes!("../../tests/fixtures/Kristal.gltf");
-        let mesh = Model::from_glb(&super::super::embedded(bytes)?)?;
+        let mesh = Model::from_glb(&rengine_game::media::embedded(bytes)?)?;
         let image = model(&mesh);
         // Eight triangles used to appear as six separate dots.
         let area = covered(&image);

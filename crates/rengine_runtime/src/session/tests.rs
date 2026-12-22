@@ -518,3 +518,44 @@ fn camera_reset_keeps_the_chosen_tool() -> Result<(), EditorError> {
     );
     Ok(())
 }
+
+#[test]
+fn a_character_finds_open_ground_stops_at_the_crate_and_lands_on_it() -> Result<(), SceneError> {
+    use rengine_assets::Motion;
+    let scene = starter::build()?.project;
+    let mut t = Transform {
+        translation: [2.04, starter::GROUND + 0.875, 0.87],
+        rotation: [0., 0., 0., 1.],
+        scale: [0.6, 1.75, 0.4],
+    };
+    let (id, mesh) = (EntityUid::generate(), EntityUid::generate());
+    // The first place is inside the crate, so the character starts next to it.
+    let blocked = Player::bind(&scene, id, mesh, t);
+    let spot = blocked.spawn().ok_or(SceneError::MissingEntity)?;
+    assert_ne!(spot, blocked.position);
+    let free = Transform {
+        translation: spot.to_array(),
+        ..t
+    };
+    assert_eq!(Player::bind(&scene, id, mesh, free).spawn(), Some(spot));
+    t.translation[2] = 2.4;
+    let mut player = Player::bind(&scene, id, mesh, t);
+    for _ in 0..120 {
+        player.step(1. / 60., Vec3::NEG_Z, true, false, &mut t);
+    }
+    assert!(t.translation[2] > 1.5 && t.translation[2] < 1.8);
+    assert_eq!(player.animation.motion(), Motion::Idle);
+    for i in 0..90 {
+        player.step(
+            1. / 60.,
+            if i < 33 { Vec3::NEG_Z } else { Vec3::ZERO },
+            false,
+            i == 0,
+            &mut t,
+        );
+    }
+    // Standing on the crate: at rest above its lid, not falling.
+    assert!((player.position.y - starter::GROUND - 0.875 - 0.74).abs() < 0.001);
+    assert_eq!(player.animation.motion(), Motion::Idle);
+    Ok(())
+}

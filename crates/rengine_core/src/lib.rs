@@ -21,6 +21,13 @@ impl EntityUid {
     }
 }
 
+/// Canonical text, as stored in documents and file names.
+impl std::fmt::Display for EntityUid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 impl TryFrom<String> for EntityUid {
     type Error = SceneError;
 
