@@ -49,7 +49,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-[ci.yml](.github/workflows/ci.yml) tells GitHub to run the same checks for every pull request: on Windows and Linux with the tests, on macOS without them. When this page was written, GitHub had not run them yet.
+[ci.yml](.github/workflows/ci.yml) tells GitHub to run the same checks for every pull request and every change of `main`: on Windows and Linux with the tests, on macOS without them. The page [Actions](https://github.com/SametEge/REngine/actions) shows the last results.
 
 While you work, it is enough to test one package, or one file with tests:
 
