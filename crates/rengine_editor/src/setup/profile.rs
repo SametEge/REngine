@@ -82,6 +82,7 @@ fn codex_mark(home: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{keep, settle};
     use super::*;
     use std::path::PathBuf;
 
@@ -222,9 +223,10 @@ mod tests {
             entry("cli", &codex_mark(&dir.path().join("one")), "Codex Auth")?,
         ];
         for entry in &entries {
-            entry.set_secret(b"not a real key")?;
+            keep(entry)?;
         }
         let code = forget(&profile);
+        settle();
         let left: Vec<_> = entries.iter().map(|e| e.get_secret().is_ok()).collect();
         for entry in &entries {
             let _ = entry.delete_credential();

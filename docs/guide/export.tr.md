@@ -120,4 +120,4 @@ Buna mecbur değilsin. Bir [YZ hesabı](ai.tr.md) bağladıysan denetimlerden so
 
 ## Henüz neler denenmedi?
 
-REngine'in yapıldığı bilgisayarda otomatik bir oyuncu, dışa aktarılmış bir oyunu ZIP'ten çıkarılmış hâliyle başlattı ve kazandı. Şunları henüz kimse denemedi: dışa aktarılmış bir oyunu sonuna kadar oynayan bir insan, Windows'u yeni kurulmuş ikinci bir bilgisayar, internetten gelen bir dosyada Windows'un mesajı ve Steam'e veya Epic'e gerçek bir yükleme.
+REngine'in yapıldığı bilgisayarda otomatik bir oyuncu, dışa aktarılmış bir oyunu ZIP'ten çıkarılmış hâliyle başlattı ve kazandı. Bir deneme aracı da gerçek pencerede tuşlar ve tıklamalarla oynadı: kazanma, yeniden oynama, duraklatma menüsü, tam ekran ve çıkış. Şunları henüz kimse denemedi: dışa aktarılmış bir oyunu sonuna kadar oynayan bir insan, Windows'u yeni kurulmuş ikinci bir bilgisayar, internetten gelen bir dosyada Windows'un mesajı ve Steam'e veya Epic'e gerçek bir yükleme.

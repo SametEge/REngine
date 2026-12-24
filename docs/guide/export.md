@@ -120,4 +120,4 @@ You do not need this. If you have connected an [AI account](ai.md), open **AI re
 
 ## What has not been tried yet
 
-On the computer where REngine is made, an automatic player started an exported game from its unpacked ZIP file and won it. Nobody has tried these things yet: a person who plays an exported game to the end, a second computer with a fresh Windows, the message of Windows with a file from the internet, and a real upload to Steam or Epic.
+On the computer where REngine is made, an automatic player started an exported game from its unpacked ZIP file and won it. A test tool also played one in its real window with keys and clicks: winning, playing again, the pause menu, the full screen and quitting. Nobody has tried these things yet: a person who plays an exported game to the end, a second computer with a fresh Windows, the message of Windows with a file from the internet, and a real upload to Steam or Epic.

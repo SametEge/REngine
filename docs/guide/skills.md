@@ -38,6 +38,8 @@ Write a slash, the name of the skill and your wish:
 
 ![The chat with the name of a skill above the text field and an answer that used it](../images/skill-chat.jpg)
 
+We wrote the conversation in this picture as an example. It is not the answer of a real AI.
+
 ## Switch off, update, go back, remove
 
 Open **Skills** in the chat, press **Manage skills…** and click a skill.
@@ -132,4 +134,4 @@ REngine installs only texts, such as `.md`, `.txt`, `.json`, `.csv` and `.yaml` 
 
 A skill belongs to one project on one computer. REngine keeps it in your Windows user folder and not in the project folder. So it does not get into an exported game or into a room, and a project folder from somebody else cannot bring a skill with it. On another computer you add it again.
 
-Adding, updating and removing are covered by automatic tests, and the example of this guide is one of them. A conversation with a skill and a real AI account has not been tried yet.
+Adding, updating, going back and removing were tried in the window of REngine. Automatic tests cover them too, and the example of this guide is one of them. A conversation with a skill and a real AI account has not been tried yet.

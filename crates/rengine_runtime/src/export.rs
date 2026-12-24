@@ -2,7 +2,6 @@
 //! stored choices belong to threads, so no frame waits for them.
 
 use std::{
-    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -261,8 +260,9 @@ fn suggestion() -> PathBuf {
 
 /// Arguments for the Windows file manager: a file is selected in its folder, and a folder is
 /// opened. The file manager reads quotation marks in its own way, so they are written here.
-fn explorer(path: &Path, file: bool) -> OsString {
-    let mut arguments = OsString::from(if file { "/select,\"" } else { "\"" });
+#[cfg(any(windows, test))]
+fn explorer(path: &Path, file: bool) -> std::ffi::OsString {
+    let mut arguments = std::ffi::OsString::from(if file { "/select,\"" } else { "\"" });
     arguments.push(path);
     arguments.push("\"");
     arguments

@@ -88,6 +88,8 @@ REngine sohbetlerini bu bilgisayarda, proje klasörünün dışında saklar. Kla
 
 ![Sohbette bir YZ önerisi, sahnede önizlemesi, Uygula ve Vazgeç düğmeleri](../images/ai-proposal.jpg)
 
+Bu resimde YZ'nin yerini küçük bir deneme programı alıyor.
+
 YZ yanılabilir veya seni yanlış anlayabilir. Uygulamadan önce önizlemeye bak. Öneri değil, yalnızca yanıt istiyorsan ayarlarda **Beceriler ve araçlar** bölümündeki **YZ araç işlemleri önerebilsin** seçeneğini kapat.
 
 ## Meshy ve Blender ile 3B modeller

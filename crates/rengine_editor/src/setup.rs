@@ -106,16 +106,35 @@ fn forget(names: &str, mine: impl Fn(&str) -> bool) -> keyring_core::Result<usiz
             error.to_string(),
         ));
     }
-    let mut removed = 0;
+    let mut removed = std::collections::BTreeSet::new();
     let names = std::collections::HashMap::from([("pattern", names)]);
-    for entry in keyring_core::Entry::search(&names)? {
-        let details = entry.get_attributes()?;
-        if details.get("target_name").is_some_and(|name| mine(name)) {
-            entry.delete_credential()?;
-            removed += 1;
+    // Windows can lose a deletion while another program saves a key, and says nothing about it.
+    // Therefore a second look a moment later has to find nothing.
+    for _ in 0..10 {
+        let mut found = false;
+        for entry in keyring_core::Entry::search(&names)? {
+            // Another program can delete a key of its own after the search. That must not stop
+            // this one halfway, with the other keys still there.
+            let mut details = match entry.get_attributes() {
+                Err(keyring_core::Error::NoEntry) => continue,
+                answer => answer?,
+            };
+            let Some(name) = details.remove("target_name").filter(|name| mine(name)) else {
+                continue;
+            };
+            match entry.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => found = true,
+                Err(error) => return Err(error),
+            }
+            removed.insert(name);
         }
+        if !found {
+            return Ok(removed.len());
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
-    Ok(removed)
+    let why = "a key keeps coming back";
+    Err(keyring_core::Error::Invalid("store".into(), why.into()))
 }
 
 #[cfg(not(windows))]
@@ -250,6 +269,26 @@ mod tests {
         assert_eq!(probe().0, Graphics::Card);
     }
 
+    /// While others save keys too, Windows shows a change only some 50 ms after it was made. A
+    /// person never gets from saving a key to removing REngine that fast, but a test does.
+    #[cfg(windows)]
+    pub(super) fn settle() {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// Save a key. While others do the same, Windows sometimes loses one and says nothing.
+    #[cfg(windows)]
+    pub(super) fn keep(entry: &keyring::Entry) -> keyring_core::Result<()> {
+        for _ in 0..10 {
+            entry.set_secret(b"not a real key")?;
+            settle();
+            if entry.get_secret().is_ok() {
+                return Ok(());
+            }
+        }
+        Err(keyring_core::Error::NoEntry)
+    }
+
     #[cfg(windows)]
     #[test]
     #[ignore = "writes entries of its own to Windows Credential Manager"]
@@ -260,13 +299,15 @@ mod tests {
             keyring::Entry::new(&format!("io.github.SametEge.{p}.ai.v1"), "openai-example")
         };
         for product in [&mine, &other] {
-            entry(product)?.set_secret(b"not a real key")?;
+            keep(&entry(product)?)?;
         }
         assert!(forget_accounts(&mine));
+        settle();
         assert!(entry(&mine)?.get_secret().is_err());
         assert_eq!(entry(&other)?.get_secret()?, b"not a real key");
         let names = r"\.SametEge\.";
         assert_eq!(forget(names, |target| owned(target, &other))?, 1);
+        settle();
         assert_eq!(forget(names, |target| owned(target, &other))?, 0);
         Ok(())
     }

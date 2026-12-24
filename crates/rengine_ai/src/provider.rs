@@ -12,7 +12,7 @@ pub mod profiles;
 pub mod reasoning;
 mod stream;
 mod tools;
-mod vault;
+pub(crate) mod vault;
 mod wire;
 
 #[cfg(test)]

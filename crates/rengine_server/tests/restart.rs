@@ -30,7 +30,7 @@ use rengine_server::{Host, RoomError, Setup, create};
 use sha2::{Digest, Sha256};
 use support::{
     Friend, Network, Outcome, PATIENCE, Party, agree, all_bytes, cube, local, sample, saved,
-    visitor::{BLUE, RED, Visitor, boss, guest, hello},
+    visitor::{RED, Visitor, boss, guest, hello},
     wait,
 };
 use uuid::Uuid;
@@ -815,6 +815,7 @@ fn a_long_journal_becomes_shorter_and_loses_nothing() -> Outcome {
 #[cfg(windows)]
 #[test]
 fn an_edit_that_cannot_be_saved_is_refused_and_the_next_one_counts() -> Outcome {
+    use crate::support::visitor::BLUE;
     use rengine_collab::change::Refusal;
     let (project, ids) = sample(2)?;
     let mut party = Party::open(&project)?;

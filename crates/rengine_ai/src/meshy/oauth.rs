@@ -20,6 +20,7 @@ use tokio::{
 use zeroize::Zeroizing;
 
 use super::{MeshyError, RESOURCE, Result, http, read_limited, success};
+use crate::provider::vault::erase;
 
 const ISSUER: &str = "https://api.meshy.ai";
 const AUTHORIZE: &str = "https://www.meshy.ai/oauth/authorize";
@@ -152,12 +153,9 @@ pub(super) async fn disconnect() -> Result<()> {
     // Forget even an unreadable record, and never leave local access active just
     // because the network or the remote revocation service was unavailable.
     let saved = Grant::load().await;
-    spawn_blocking(|| match entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err(MeshyError::Vault),
-    })
-    .await
-    .map_err(|_| MeshyError::Vault)??;
+    spawn_blocking(|| erase(&entry()?).map_err(|_| MeshyError::Vault))
+        .await
+        .map_err(|_| MeshyError::Vault)??;
     let grant = match saved {
         Ok(grant) => grant,
         Err(MeshyError::SignIn) => return Ok(()),

@@ -1,6 +1,8 @@
 //! The endpoint, model and key share one credential so they cannot be mixed
 //! across an interrupted settings change. No project or file fallback exists.
 
+use std::{thread, time::Duration};
+
 use super::{Account, Error, Provider, http};
 use tokio::task::spawn_blocking;
 use zeroize::Zeroizing;
@@ -63,11 +65,22 @@ impl<T: Address> Vault for T {
     }
 
     fn delete(&self, provider: Provider) -> Result<(), Error> {
-        match entry(provider, self.id())?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => Err(Error::Vault),
+        erase(&entry(provider, self.id())?).map_err(|_| Error::Vault)
+    }
+}
+
+/// Delete a saved key for good. Windows can lose a deletion while another program saves a key,
+/// and says nothing about it. Therefore the key has to be missing a moment later.
+pub(crate) fn erase(entry: &keyring::Entry) -> Result<(), keyring::Error> {
+    for _ in 0..10 {
+        match entry.delete_credential() {
+            Ok(()) => thread::sleep(Duration::from_millis(300)),
+            Err(keyring::Error::NoEntry) => return Ok(()),
+            Err(error) => return Err(error),
         }
     }
+    let why = "the key keeps coming back";
+    Err(keyring::Error::Invalid("entry".into(), why.into()))
 }
 
 pub(super) async fn connect(vault: impl Vault, account: Account) -> Result<(), Error> {

@@ -38,6 +38,8 @@ Pakette program, betik veya resim varsa REngine bunları listeler ama kurmaz.
 
 ![Sohbet: yazı kutusunun üstünde bir becerinin adı ve onunla verilmiş bir yanıt](../images/skill-chat.jpg)
 
+Bu resimdeki sohbet bizim yazdığımız bir örnektir, gerçek bir YZ'nin yanıtı değildir.
+
 ## Kapat, güncelle, geri dön, kaldır
 
 Sohbette **Beceriler** menüsünü aç, **Becerileri yönet…** seçeneğine bas ve bir beceriye tıkla.
@@ -132,4 +134,4 @@ REngine yalnızca metinleri kurar, örneğin `.md`, `.txt`, `.json`, `.csv` ve `
 
 Beceri, tek bir bilgisayardaki tek bir projeye aittir. REngine onu proje klasöründe değil, Windows kullanıcı klasöründe saklar. Bu yüzden dışa aktardığın oyuna veya bir odaya girmez. Başkasından gelen bir proje klasörü de yanında beceri getiremez. Başka bir bilgisayarda beceriyi yeniden eklersin.
 
-Ekleme, güncelleme ve kaldırma otomatik testlerle denenir, bu rehberin örneği de onlardan biridir. Bir beceriyle ve gerçek bir YZ hesabıyla henüz sohbet edilmedi.
+Ekleme, güncelleme, eski sürüme dönme ve kaldırma REngine penceresinde denendi. Otomatik testler de bunlara bakar, bu rehberin örneği onlardan biridir. Bir beceriyle ve gerçek bir YZ hesabıyla henüz sohbet edilmedi.

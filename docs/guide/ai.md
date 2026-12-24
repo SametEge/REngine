@@ -88,6 +88,8 @@ REngine saves your conversations on this computer, outside the project folder. I
 
 ![The chat with a suggestion of the AI, a preview in the scene and the buttons Apply and Discard](../images/ai-proposal.jpg)
 
+In this picture a small test program plays the part of the AI.
+
 An AI can be wrong or misunderstand you. Look at the preview before you apply it. If you want only answers and no suggestions, switch off **Allow AI to propose tool actions** in the settings under **Skills & tools**.
 
 ## 3D models from Meshy and Blender
