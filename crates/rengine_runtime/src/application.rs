@@ -303,7 +303,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
                         let turkish = self.session.turkish();
                         let title = match v.screen {
                             rengine_ui::hub::Screen::Welcome if turkish => {
-                                "REngine · Hoş geldin".into()
+                                "REngine · Hoş geldiniz".into()
                             }
                             rengine_ui::hub::Screen::Welcome => "REngine · Welcome".into(),
                             rengine_ui::hub::Screen::Center if turkish => {
