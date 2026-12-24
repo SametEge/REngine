@@ -5,7 +5,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio},
     sync::{
         Arc, Mutex, PoisonError,
         mpsc::{self, Receiver},
@@ -26,6 +26,19 @@ use uuid::Uuid;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+/// The tests run beside each other, and each one starts its own copy of the program. On Linux a
+/// process that is just starting still holds the files that this one is writing, and a program
+/// that somebody is writing cannot start. So nobody copies while somebody starts.
+static STARTING: Mutex<()> = Mutex::new(());
+
+fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    let _alone = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
 /// A user profile, and the program in a folder of its own. Next to the built program there may
 /// be a real editor, and a test must never open its window.
 struct Home {
@@ -41,7 +54,10 @@ impl Home {
         let place = folder.path().join("Program Files (Çam)");
         fs::create_dir(&place)?;
         let program = place.join(built.file_name().ok_or("no name")?);
-        fs::copy(built, &program)?;
+        {
+            let _alone = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+            fs::copy(built, &program)?;
+        }
         Ok(Self {
             folder,
             program,
@@ -70,6 +86,10 @@ impl Home {
         }
         command
     }
+    /// The program from its start to its end, without any input.
+    fn run(&self, arguments: &[&str]) -> std::io::Result<Output> {
+        spawn(self.command().args(arguments).stdin(Stdio::null()))?.wait_with_output()
+    }
     fn allow(&self, permissions: Permissions) -> std::io::Result<Access> {
         Access::change(&self.root(), |access| {
             access.enabled = true;
@@ -77,13 +97,11 @@ impl Home {
         })
     }
     fn start(&self) -> Result<Program, Box<dyn std::error::Error>> {
-        let mut child = self
-            .command()
-            .args(arguments(Agent::ClaudeCode, self.project))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let mut child = spawn(
+            self.command()
+                .args(arguments(Agent::ClaudeCode, self.project))
+                .stdin(Stdio::piped()),
+        )?;
         let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().ok_or("no output")?);
         let (sender, out) = mpsc::channel();
@@ -337,11 +355,7 @@ fn a_damaged_setting_ends_with_an_explanation() -> Test {
         vec!["--agent", "codex", "--project", "C:/"],
         vec!["--agent", "codex", "--project", &id, "--root", "C:/"],
     ] {
-        let output = home
-            .command()
-            .args(&arguments)
-            .stdin(Stdio::null())
-            .output()?;
+        let output = home.run(&arguments)?;
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         // Standard output belongs to the protocol.
         assert!(output.stdout.is_empty());
@@ -351,7 +365,7 @@ fn a_damaged_setting_ends_with_an_explanation() -> Test {
         ("--version", env!("CARGO_PKG_VERSION")),
         ("--help", "Usage"),
     ] {
-        let output = home.command().arg(argument).stdin(Stdio::null()).output()?;
+        let output = home.run(&[argument])?;
         assert!(output.status.success());
         assert!(String::from_utf8_lossy(&output.stdout).contains(part));
     }
