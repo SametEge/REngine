@@ -183,7 +183,7 @@ fn nothing_happens_without_the_consent_of_the_user() -> Test {
     assert!(!overview.connected && overview.allowed == Permissions::default());
     assert!(overview.next.contains(PLACE), "{}", overview.next);
 
-    // One switch is off. The editor is not even asked.
+    // One switch is off. The editor is not even asked about a decision.
     let world = World::new(Some(Permissions {
         play: true,
         ..Permissions::default()
@@ -201,6 +201,46 @@ fn nothing_happens_without_the_consent_of_the_user() -> Test {
     );
     assert_eq!((editor.tools(), other.tools()), (0, 1));
     assert_eq!(counted.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[test]
+fn an_open_editor_hears_of_a_request_that_a_switch_forbids() -> Test {
+    let world = World::new(Some(Permissions {
+        play: true,
+        ..Permissions::default()
+    }))?;
+    let started = Arc::new(AtomicUsize::new(0));
+    let count = started.clone();
+    let remote = world.remote(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    let undo = || remote.call(Call::UndoChange(Nothing {}), &Step::quiet());
+    let refusal = Refusal::NotAllowed(Permission::Edit);
+    // Nothing is opened for a request that gets a no.
+    assert_eq!(undo(), Err(refusal.clone()));
+    // An editor with another project learns nothing about it.
+    let other = Editor::open(world.root.path(), ready(Uuid::new_v4()))?;
+    assert_eq!(undo(), Err(refusal.clone()));
+    assert_eq!(other.tools(), 0);
+
+    let on = Arc::new(AtomicBool::new(false));
+    let (switch, no, project) = (on.clone(), refusal.clone(), world.project);
+    let mind: Mind = Arc::new(move |_, request| {
+        React::Say(match request {
+            Request::Tool(_) if switch.load(Ordering::SeqCst) => Reply::Done(play(2.)),
+            Request::Tool(_) => Reply::Refused(no.clone()),
+            _ => Reply::Status(showing(project)),
+        })
+    });
+    let editor = Editor::open(world.root.path(), mind)?;
+    assert_eq!(undo(), Err(refusal));
+    assert_eq!(editor.tools(), 1);
+    // The user turned the switch on just now.
+    on.store(true, Ordering::SeqCst);
+    assert_eq!(undo(), Ok(play(2.)));
+    assert_eq!(started.load(Ordering::SeqCst), 0);
     Ok(())
 }
 

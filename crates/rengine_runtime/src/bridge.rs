@@ -410,10 +410,13 @@ impl EditorSession {
         what: Option<What>,
         next: Result<Next, Refusal>,
     ) -> Step {
-        let count = match &next {
-            Ok(Next::Work(_)) => None,
-            Ok(Next::Answer(Answer::Preview(preview))) => Some(preview.changes.len()),
-            _ => Some(0),
+        let (what, count) = match &next {
+            Ok(Next::Work(_)) => (what, None),
+            // An undo is a proposal like every other change until the person agrees.
+            Ok(Next::Answer(Answer::Preview(preview))) => {
+                (Some(What::Proposed), Some(preview.changes.len()))
+            }
+            _ => (what, Some(0)),
         };
         if let (Some(what), Some(count)) = (what, count)
             && project == self.bridge.project
@@ -741,7 +744,8 @@ fn kind(call: &Call) -> Option<What> {
     Some(match call {
         Call::ReadScene(_) | Call::ReadPlay(_) => What::Looked,
         Call::ImportFile(_) => What::Added,
-        Call::PreviewChanges(_) | Call::UndoChange(_) => What::Proposed,
+        Call::PreviewChanges(_) => What::Proposed,
+        Call::UndoChange(_) => What::Undone,
         Call::ApplyPreview(_) | Call::DiscardPreview(_) => return None,
         Call::StartPlay(_) => What::Played,
         Call::StopPlay(_) => What::Stopped,

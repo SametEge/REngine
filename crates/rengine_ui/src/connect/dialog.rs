@@ -81,7 +81,11 @@ pub(super) fn standing(program: &Program) -> (Sign, &'static str) {
             tr("Set up · Not connected", "Kurulu · Bağlı değil"),
         ),
         (Setup::None, _, Found::Yes) => {
-            (Sign::Idle, tr("Found · Not set up", "Bulundu · Kurulmadı"))
+            // Only the connection is missing. The program itself is there.
+            (
+                Sign::Idle,
+                tr("Found · Not connected", "Bulundu · Bağlanmadı"),
+            )
         }
         (Setup::None, _, Found::No) => (Sign::Idle, tr("Not found", "Bulunamadı")),
         (Setup::None, _, Found::Unknown) => (Sign::Idle, tr("Searching…", "Aranıyor…")),
@@ -102,13 +106,42 @@ fn ago(at: i64, now: i64) -> String {
     }
 }
 
+/// What a program asked for and did not get.
+fn wish(what: What) -> &'static str {
+    match what {
+        What::Opened => tr("Wanted to open the project", "Projeyi açmak istedi"),
+        What::Looked => tr("Wanted to read the scene", "Sahneyi okumak istedi"),
+        What::Added => tr("Wanted to add a file", "Dosya eklemek istedi"),
+        What::Proposed | What::Applied | What::Discarded => tr(
+            "Wanted to change the scene",
+            "Sahnede değişiklik yapmak istedi",
+        ),
+        What::Undone => tr(
+            "Wanted to take back its last change",
+            "Son değişikliğini geri almak istedi",
+        ),
+        What::Played => tr("Wanted to start Play", "Oyunu başlatmak istedi"),
+        What::Stopped => tr("Wanted to stop Play", "Oyunu durdurmak istedi"),
+        What::Tested => tr("Wanted to test the game", "Oyunu denemek istedi"),
+        What::Checked => tr(
+            "Wanted to look for problems before an export",
+            "Dışa aktarma sorunlarını aramak istedi",
+        ),
+    }
+}
+
 /// One line of the activity list.
 pub(super) fn sentence(event: &Event) -> String {
     let changes = |one: &'static str, many: &'static str| match event.count {
         1 => one.to_owned(),
         n => many.replacen("{}", &n.to_string(), 1),
     };
-    let text = match event.what {
+    // A sentence about something that was done would contradict the answer.
+    if event.refused && event.what != What::Applied {
+        let refused = tr("Refused", "Reddedildi");
+        return format!("{} · {refused}", wish(event.what));
+    }
+    match event.what {
         What::Opened => tr("Opened the project", "Projeyi açtı").into(),
         What::Looked => tr("Read the scene", "Sahneyi okudu").into(),
         What::Added => tr("Added a file", "Dosya ekledi").into(),
@@ -117,12 +150,10 @@ pub(super) fn sentence(event: &Event) -> String {
             tr("Prepared {} changes", "{} değişiklik hazırladı"),
         ),
         // The person said yes, but the scene could not take the change.
-        What::Applied if event.refused => {
-            return changes(
-                tr("Could not apply one change", "Bir değişiklik uygulanamadı"),
-                tr("Could not apply {} changes", "{} değişiklik uygulanamadı"),
-            );
-        }
+        What::Applied if event.refused => changes(
+            tr("Could not apply one change", "Bir değişiklik uygulanamadı"),
+            tr("Could not apply {} changes", "{} değişiklik uygulanamadı"),
+        ),
         What::Applied => changes(
             tr("You applied one change", "Bir değişikliği uyguladınız"),
             tr("You applied {} changes", "{} değişikliği uyguladınız"),
@@ -137,11 +168,6 @@ pub(super) fn sentence(event: &Event) -> String {
             "Dışa aktarma sorunlarını aradı",
         )
         .into(),
-    };
-    if event.refused {
-        format!("{text} · {}", tr("Refused", "Reddedildi"))
-    } else {
-        text
     }
 }
 

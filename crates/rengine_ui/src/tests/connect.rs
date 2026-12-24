@@ -154,7 +154,7 @@ fn every_state_offers_the_step_that_comes_next() {
     for (state, text, action, command) in [
         (
             program(Found::Yes, Setup::None),
-            "Found · Not set up",
+            "Found · Not connected",
             "Connect",
             Command::Install(AGENT),
         ),
@@ -349,6 +349,8 @@ fn a_connected_program_shows_its_age_and_its_requests() {
         event(What::Applied, 1, false),
         event(What::Applied, 2, true),
         event(What::Played, 0, true),
+        event(What::Proposed, 0, true),
+        event(What::Undone, 0, true),
         Event {
             agent: Agent::Codex,
             ..event(What::Looked, 0, false)
@@ -359,7 +361,9 @@ fn a_connected_program_shows_its_age_and_its_requests() {
         "Prepared 3 changes",
         "You applied one change",
         "Could not apply 2 changes",
-        "Started Play · Refused",
+        "Wanted to start Play · Refused",
+        "Wanted to change the scene · Refused",
+        "Wanted to take back its last change · Refused",
         "3 h ago",
     ] {
         app.target(text);
@@ -374,7 +378,9 @@ fn a_connected_program_shows_its_age_and_its_requests() {
         "3 değişiklik hazırladı",
         "Bir değişikliği uyguladınız",
         "2 değişiklik uygulanamadı",
-        "Oyunu başlattı · Reddedildi",
+        "Oyunu başlatmak istedi · Reddedildi",
+        "Sahnede değişiklik yapmak istedi · Reddedildi",
+        "Son değişikliğini geri almak istedi · Reddedildi",
         "3 sa önce",
     ] {
         app.target(text);
@@ -817,6 +823,47 @@ fn first_run_and_settings_offer_account_skill_and_skip() {
         app.target(name("Manage AI programs", "YZ programlarını yönet"));
         assert!(app.panels.take_request().is_none());
     }
+}
+
+#[test]
+fn every_choice_of_the_settings_is_in_sight_when_the_window_is_high_enough() {
+    for choices in [
+        [
+            "Accounts",
+            "Connect AI account",
+            "Connect skill",
+            "Skip for now",
+        ],
+        ["Hesaplar", "AI hesabı bağla", "Skill bağla", "Şimdilik geç"],
+    ] {
+        let mut app = Harness {
+            size: Some(vec2(1356., 991.)),
+            ..Default::default()
+        };
+        app.assistant.settings.user.turkish = choices[0] == "Hesaplar";
+        app.home.connect.folder = Some("D:/Oyunlar/Orman".into());
+        app.panels.open_settings(&app.assistant);
+        settle(&mut app);
+        app.press_label(choices[0]);
+        settle(&mut app);
+        for choice in choices {
+            let whole = app.visible.iter().any(|(label, _)| label == choice);
+            assert!(whole, "{choice} is cut off");
+        }
+    }
+}
+
+#[test]
+fn a_proposal_leaves_the_scene_its_size() {
+    let mut app = Harness {
+        size: Some(vec2(1356., 991.)),
+        ..Default::default()
+    };
+    let before = app.target("Chat");
+    app.home.connect.proposal = Some(proposal());
+    app.assistant.review = Some(staged());
+    app.target("Apply");
+    assert_eq!(app.target("Chat"), before);
 }
 
 #[test]

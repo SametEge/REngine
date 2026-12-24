@@ -362,6 +362,25 @@ impl Remote {
             })
     }
 
+    /// A switch of the user is off. An editor that shows the project hears of the request as
+    /// well: it refuses by itself, and writes the request into the list that the user reads.
+    /// Nothing is opened for that.
+    fn refuse(&self, call: Call, refusal: Refusal, step: &Step) -> Result<Answer, Refusal> {
+        // The list has no line for a question about a preview, only for the decision itself.
+        let listed = !matches!(call, Call::ApplyPreview(_) | Call::DiscardPreview(_));
+        if listed && let Some(_turn) = self.calls.turn(CONNECTIONS) {
+            let editors = self.look(step).editors;
+            let shown = editors.into_iter().find(|(_, status)| self.shows(status));
+            // The switch may have been turned on a moment ago. The editor knows it best.
+            if let Some((link, _)) = shown
+                && let Ok(answer) = self.tool(&link, call, step)
+            {
+                return Ok(answer);
+            }
+        }
+        Err(refusal)
+    }
+
     fn tool(&self, link: &Arc<Link>, call: Call, step: &Step) -> Result<Answer, Refusal> {
         match self.ask(link, Request::Tool(call), self.patience.work, step)? {
             Reply::Done(answer) => Ok(answer),
@@ -473,9 +492,12 @@ impl Backend for Remote {
     }
 
     fn call(&self, call: Call, step: &Step) -> Result<Answer, Refusal> {
-        self.permissions()
-            .ok_or(Refusal::NotConnected(self.agent))?
-            .check(&call)?;
+        let allowed = self
+            .permissions()
+            .ok_or(Refusal::NotConnected(self.agent))?;
+        if let Err(refusal) = allowed.check(&call) {
+            return self.refuse(call, refusal, step);
+        }
         let _turn = loop {
             if let Some(turn) = self.calls.turn(CONNECTIONS) {
                 break turn;

@@ -712,6 +712,45 @@ fn a_whole_conversation_ends_with_the_decision_of_the_person() -> Test {
 }
 
 #[test]
+fn a_request_without_permission_is_in_the_list_of_the_person() -> Test {
+    use protocol::Backend as _;
+    let mut desk = Desk::new()?;
+    let play = Permissions {
+        play: true,
+        ..Permissions::default()
+    };
+    desk.allow(Agent::ClaudeCode, play)?;
+    // The server program reads the permissions from the file.
+    desk.until("the saved permissions", |e| e.bridge.unwritten == 0)?;
+    let project = desk.id();
+    let answers = desk.with(move |root| {
+        let patience = Patience {
+            pause: TICK,
+            ..Patience::default()
+        };
+        let remote = Remote::new(Agent::ClaudeCode, project, root.to_owned())
+            .with(patience, || Err(io::ErrorKind::NotFound.into()));
+        let mut answers = vec![];
+        for (tool, arguments) in [
+            ("undo_change", json!({})),
+            ("preview_changes", tower("Kule")),
+        ] {
+            let call = Call::parse(tool, Some(arguments))?;
+            answers.push(remote.call(call, &protocol::Step::quiet()));
+        }
+        Ok(answers)
+    })?;
+    for answer in answers {
+        assert_eq!(answer, Err(Refusal::NotAllowed(Permission::Edit)));
+    }
+    let recent = desk.view().recent.iter();
+    let lines: Vec<_> = recent.map(|event| (event.what, event.refused)).collect();
+    assert_eq!(lines, [(What::Proposed, true), (What::Undone, true)]);
+    assert!(!has(&desk.e, "Kule"));
+    Ok(())
+}
+
+#[test]
 fn a_click_on_a_preview_that_nobody_saw_does_not_count() -> Test {
     use Agent::Codex;
     let time = Duration::from_millis(400);
