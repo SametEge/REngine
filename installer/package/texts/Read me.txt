@@ -29,7 +29,7 @@ COMPARE THE FILE
 
   Open PowerShell in the folder of the download and write:
 
-      Get-FileHash .\REngine-{version}-Setup.exe
+      Get-FileHash .\REngine-Setup.exe
 
   The long number has to be the one in SHA256SUMS. Upper and lower case do not matter. The same
   number means that the file arrived unchanged. It does not prove who made the file.

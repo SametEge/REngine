@@ -169,7 +169,8 @@ fn run(wishes: &Wishes) -> Result<(), PackageError> {
     } else {
         "-incomplete"
     };
-    let start = format!("{FOLDER}-{version}{label}");
+    // The names stay the same in every release, so that a link to the latest one never breaks.
+    let start = format!("{FOLDER}{label}");
     let names = ["Setup.exe", "Portable.zip"].map(|end| format!("{start}-{end}"));
     let [setup, portable] = [&names[0], &names[1]].map(|name| work.join(name));
     let (zip, manifest) = archive::pack(&stage, version, workspace.date())?;

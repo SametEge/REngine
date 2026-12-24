@@ -22,7 +22,7 @@ pub struct Program {
 }
 
 /// Every program that people get.
-pub const PROGRAMS: [Program; 3] = [
+pub const PROGRAMS: [Program; 4] = [
     // The editor itself.
     Program {
         name: "rengine_editor",
@@ -38,6 +38,12 @@ pub const PROGRAMS: [Program; 3] = [
     // Started by a coding agent, which reads its output.
     Program {
         name: "rengine_mcp",
+        window: false,
+        question: "--version",
+    },
+    // Keeps a shared room open on a computer that stays switched on. The editor does without it.
+    Program {
+        name: "rengine_server",
         window: false,
         question: "--version",
     },
@@ -97,6 +103,18 @@ impl Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing is missing from a package only because a crate has another name.
+    #[test]
+    fn every_program_is_a_crate_with_the_right_kind_of_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+        for Program { name, window, .. } in &PROGRAMS {
+            let text = fs::read_to_string(crates.join(name).join("src/main.rs"))?;
+            assert_eq!(text.contains("windows_subsystem"), *window, "{name}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_file_that_is_no_program_is_refused() -> Result<(), Box<dyn std::error::Error>> {

@@ -510,10 +510,13 @@ impl Trial {
 
     /// A copy of Setup as a browser stores it.
     fn download(&self, edition: &Edition<'_>) -> Result<PathBuf, PackageError> {
-        let name = format!("REngine-{}-Setup.exe", edition.manifest.version);
-        let place = self.root.path().join("İndirilenler").join(name);
-        let folder = place.parent().unwrap_or(&place);
-        fs::create_dir_all(folder).map_err(PackageError::file(folder))?;
+        let folder = self.root.path().join("İndirilenler");
+        fs::create_dir_all(&folder).map_err(PackageError::file(&folder))?;
+        // Every release has the same name, so a browser numbers the second download.
+        let mut place = folder.join(SETUP);
+        if place.exists() {
+            place = folder.join("REngine-Setup (1).exe");
+        }
         fs::copy(edition.setup, &place).map_err(PackageError::file(&place))?;
         let mut mark = place.clone().into_os_string();
         mark.push(":Zone.Identifier");

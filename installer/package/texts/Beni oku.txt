@@ -1,41 +1,41 @@
 REngine {version}
 ==================
 
-REngine, Windows için bir 3D oyun editörüdür. Kod yazmadan oyun yapabilirsin.
+REngine, Windows için bir 3D oyun editörüdür. Kod yazmadan oyun yapabilirsiniz.
 
 
 BAŞLATMA
 
-  Kurulumla yüklediysen: Başlat menüsünden REngine'i aç.
-  Taşınabilir arşiv: Önce klasörün tamamını çıkar, sonra rengine_editor.exe dosyasını aç.
+  Kurulumla yüklediyseniz: Başlat menüsünden REngine'i açın.
+  Taşınabilir arşiv: Önce klasörün tamamını çıkarın, sonra rengine_editor.exe dosyasını açın.
 
   64 bit Windows 10 (sürüm 1809 veya daha yenisi) ya da Windows 11 ve DirectX 12 veya Vulkan
-  destekleyen bir ekran kartı gerekir. Başka bir şey kurman gerekmez.
+  destekleyen bir ekran kartı gerekir. Başka bir şey kurmanız gerekmez.
 
 
 "WINDOWS KİŞİSEL BİLGİSAYARINIZI KORUDU"
 
-  REngine'in henüz dijital imzası yok. Bu yüzden Windows yayımcısını tanımaz ve indirdiğin
-  dosyayı ilk açtığında bu uyarıyı gösterir.
+  REngine'in henüz dijital imzası yok. Bu yüzden Windows yayımcısını tanımaz ve indirdiğiniz
+  dosyayı ilk açtığınızda bu uyarıyı gösterir.
 
-  1. Dosyayı aşağıda anlatıldığı gibi indirme sayfasındaki SHA256SUMS ile karşılaştır.
-  2. "Ek bilgi"yi, sonra "Yine de çalıştır"ı seç.
+  1. Dosyayı aşağıda anlatıldığı gibi indirme sayfasındaki SHA256SUMS ile karşılaştırın.
+  2. "Ek bilgi"yi, sonra "Yine de çalıştır"ı seçin.
 
-  Bir şey ters görünüyorsa dosyayı açma. Akıllı Uygulama Denetimi açık olan Windows 11, imzasız
-  programları tamamen engelleyebilir. REngine için bu korumayı kapatma.
+  Bir şey ters görünüyorsa dosyayı açmayın. Akıllı Uygulama Denetimi açık olan Windows 11, imzasız
+  programları tamamen engelleyebilir. REngine için bu korumayı kapatmayın.
 
 
 DOSYAYI KARŞILAŞTIRMA
 
-  İndirdiğin klasörde PowerShell'i aç ve şunu yaz:
+  İndirdiğiniz klasörde PowerShell'i açın ve şunu yazın:
 
-      Get-FileHash .\REngine-{version}-Setup.exe
+      Get-FileHash .\REngine-Setup.exe
 
   Çıkan uzun sayı SHA256SUMS içindekiyle aynı olmalı. Büyük küçük harf fark etmez. Aynıysa
   dosya bozulmadan inmiştir. Bu, dosyayı kimin hazırladığını kanıtlamaz.
 
 
-DOSYALARIN
+DOSYALARINIZ
 
   Ayarlar, sohbetler ve yeni projeler %LOCALAPPDATA%\REngine klasöründedir, hiçbir zaman program
   klasöründe değildir. YZ hesaplarının anahtarları Windows Kimlik Bilgileri Yöneticisi'ndedir.
@@ -44,14 +44,14 @@ DOSYALARIN
 
 KALDIRMA
 
-  Kurulumla yüklediysen: Windows Ayarları > Uygulamalar > Yüklü uygulamalar > REngine > Kaldır.
-  Projelerin ve ayarların kalır. Onları da silmek isteyip istemediğin ayrıca sorulur.
-  Taşınabilir arşiv: Klasörü sil. Projelerin ve ayarların yine kalır.
+  Kurulumla yüklediyseniz: Windows Ayarları > Uygulamalar > Yüklü uygulamalar > REngine > Kaldır.
+  Projeleriniz ve ayarlarınız kalır. Onları da silmek isteyip istemediğiniz ayrıca sorulur.
+  Taşınabilir arşiv: Klasörü silin. Projeleriniz ve ayarlarınız yine kalır.
 
 
 LİSANS
 
-  MIT Lisansı veya Apache Lisansı 2.0, hangisini istersen. "licenses" klasöründe ikisi ve
+  MIT Lisansı veya Apache Lisansı 2.0, hangisini isterseniz. "licenses" klasöründe ikisi ve
   REngine'in içindeki başkalarına ait çalışmaların lisansları vardır.
 
   Kaynak kodu, yeni sürümler ve yardım: {repository}
