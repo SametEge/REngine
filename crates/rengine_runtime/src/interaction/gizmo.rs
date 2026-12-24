@@ -10,7 +10,7 @@ use super::AXES;
 pub(super) const ROTATE: u8 = 1;
 pub(super) const SCALE: u8 = 2;
 /// Screen length of an arrow and radius of a ring, in points.
-const LENGTH: f32 = 64.0;
+pub(super) const LENGTH: f32 = 64.0;
 const RING: usize = 72;
 /// Snapped positions and sizes, in meters.
 const STEP: f32 = 0.25;

@@ -8,6 +8,8 @@ use std::{
     thread,
 };
 
+use egui::{Pos2, Rect, vec2};
+use glam::Vec3;
 use rengine_collab::{change::digest, depot::hex};
 use rengine_core::{Kind, Resource, Shape};
 use rengine_game::project::Document;
@@ -586,6 +588,61 @@ fn undo_takes_back_only_the_own_work() -> Check {
     pair.a.act(Action::Undo)?;
     pair.agree()?;
     assert!(pair.a.has(cube));
+    Ok(())
+}
+
+#[test]
+fn a_proposal_about_several_objects_points_at_none_of_them() -> Check {
+    let (mut pair, [cube, other]) = Pair::new(Role::Editor)?;
+    let ada = pair.b.me()?;
+    let paint = |entity| SceneOp::SetMaterial {
+        entity,
+        color: GREEN,
+    };
+    let both = vec![paint(cube), paint(other)];
+    pair.b.e.local_preview(both, "Paint".into())?;
+    let seen = |a: &Desk| {
+        let person = a.room().person(ada);
+        person.map(|p| (p.proposal, p.activity, p.subject.clone()))
+    };
+    let whole = Some((2, Activity::Ai(AiStage::Review), None));
+    pair.until("Samet sees no proposal", |a, _| seen(a) == whole)
+}
+
+/// Both work on the same object. Its upper handle belongs to the hand of the person here.
+#[test]
+fn the_name_of_someone_else_leaves_the_own_handle_free() -> Check {
+    let (mut pair, [cube, _]) = Pair::new(Role::Editor)?;
+    let ada = pair.b.me()?;
+    pair.b.act(Action::Select(Some(cube)))?;
+    pair.until("Samet does not see what Ada selected", |a, _| {
+        let visit = a.e.room.entered();
+        let seen = visit.and_then(|visit| visit.seat.seen().get(&ada));
+        seen.is_some_and(|seen| seen.presence.selection.contains(&cube))
+    })?;
+    let area = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+    let name = |a: &mut Desk| {
+        let output = egui::Context::default().run(Default::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            a.e.draw_room(&painter, area, None);
+        });
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Ada") => {
+                Some(t.visual_bounding_rect())
+            }
+            _ => None,
+        })
+    };
+    let camera = pair.a.e.camera.view_projection(area.aspect_ratio());
+    let at = camera.project_point3(Vec3::from(pair.a.place(cube)?.translation));
+    let center = area.center() + vec2(at.x, -at.y) * area.size() * 0.5;
+    let handle = Rect::from_min_max(center - vec2(6., 64.), center + vec2(6., 0.));
+    pair.a.act(Action::Select(None))?;
+    let usual = name(&mut pair.a).ok_or("no name")?;
+    assert!(usual.intersects(handle), "the test needs a name in the way");
+    pair.a.act(Action::Select(Some(cube)))?;
+    let moved = name(&mut pair.a).ok_or("no name")?;
+    assert!(!moved.intersects(handle), "{moved:?} covers {handle:?}");
     Ok(())
 }
 

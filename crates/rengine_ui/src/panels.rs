@@ -831,6 +831,11 @@ pub fn drop_hint(ctx: &Context, area: Rect, center: Pos2, text: &str, accepted: 
     p.galley(pill.min + vec2(14., 8.), text, TEXT);
 }
 
+/// Whether the scene `r` is too narrow for the tools beside the view, so that they stand below it.
+pub(crate) fn tools_below(r: Rect, model: &PanelModel<'_>) -> bool {
+    !model.playing && !model.read_only() && r.width() <= 570.
+}
+
 fn viewport(
     ui: &Ui,
     r: Rect,
@@ -1012,8 +1017,13 @@ fn viewport(
             );
             y += 25.;
         }
-    } else if !model.read_only() && r.width() > 570. {
+    } else if !model.read_only() {
         let (tool, local, snap) = model.home.tools;
+        let start = if tools_below(r, model) {
+            bar.left_bottom() + vec2(0., 6.)
+        } else {
+            bar.right_top() + vec2(6., 0.)
+        };
         for (i, (name, tip)) in [
             (
                 tr("Move", "Taşı"),
@@ -1061,10 +1071,7 @@ fn viewport(
         .into_iter()
         .enumerate()
         {
-            let b = Rect::from_min_size(
-                bar.right_top() + vec2(6. + i as f32 * 52., 1.),
-                vec2(51., 30.),
-            );
+            let b = Rect::from_min_size(start + vec2(i as f32 * 52., 1.), vec2(51., 30.));
             let resp = click(ui, b, ("tool", i)).on_hover_text(tip);
             let on = tool as usize == i || i == 3 && local || i == 4 && snap;
             p.rect_filled(
@@ -1094,8 +1101,8 @@ fn viewport(
             }
         }
     }
-    let tools = !model.read_only() && r.width() > 570.;
-    let tools = if tools { 532. } else { 266. };
+    let beside = !model.read_only() && !tools_below(r, model);
+    let tools = if beside { 532. } else { 266. };
     crate::graphics::overlay(&p, r, tools, &model.home.graphics);
     let hints = if active {
         tr(

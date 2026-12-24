@@ -7,6 +7,7 @@ use rengine_game::NEAR;
 use rengine_ui::{MARKER, room};
 
 use super::{motion::PULSE, *};
+use crate::interaction::HANDLE;
 
 /// Projection of one frame.
 struct Lens {
@@ -167,6 +168,15 @@ impl EditorSession {
             },
             labels: vec![],
         };
+        // Everybody may select the same object. The own handle stays in sight and in reach.
+        let own = self.selected.filter(|_| self.studio.preview().is_none());
+        if let Some(center) = own
+            .and_then(object)
+            .and_then(|(pose, _)| artist.lens.point(pose.translation.into()))
+        {
+            let handle = Rect::from_min_max(center - HANDLE, center + vec2(HANDLE.x, 0.));
+            artist.labels.push(handle);
+        }
 
         for (id, pulse) in &visit.motion.pulses {
             let Some(color) = tint(pulse.by) else {

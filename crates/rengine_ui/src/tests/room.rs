@@ -613,6 +613,19 @@ fn the_header_shows_the_connection_and_how_many_people_are_here() {
 }
 
 #[test]
+fn the_people_stay_below_the_tools_of_a_narrow_scene() {
+    let mut app = inside(Role::Editor);
+    for width in [900., 1372.] {
+        app.size = Some(vec2(width, 540.));
+        app.frame(vec![]);
+        app.frame(vec![]);
+        let tools = app.target("Rotate");
+        let people = app.target("In the room  ·  2");
+        assert!(people.y > tools.y + 25., "{width} {people:?} {tools:?}");
+    }
+}
+
+#[test]
 fn someone_who_looks_around_can_choose_a_scene_but_change_nothing()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut app = inside(Role::Viewer);

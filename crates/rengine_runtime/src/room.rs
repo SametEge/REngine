@@ -96,6 +96,8 @@ struct Entry {
     who: Uuid,
     what: What,
     name: String,
+    /// Nothing else has a name of its own, so the name stands for all of it.
+    alone: bool,
     count: usize,
     at: Instant,
     targets: BTreeSet<Target>,
@@ -457,6 +459,7 @@ fn entry(who: Uuid, changes: &[Change]) -> Option<Entry> {
         who,
         what,
         name: name.unwrap_or_default(),
+        alone: found.iter().filter(|f| !f.1.is_empty()).count() == 1,
         count: alike().count(),
         at: Instant::now(),
         targets: changes.iter().map(Change::target).collect(),

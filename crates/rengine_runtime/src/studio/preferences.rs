@@ -1,7 +1,7 @@
 //! Apply local settings without authorizing requests or changing a running job.
 use super::*;
 use provider::reasoning::{self, Effort};
-use rengine_ui::{Attachments, ChatChoice, Settings};
+use rengine_ui::{Attachments, ChatChoice, Notice, Settings};
 
 const PROJECT: &str = "pine-ridge";
 
@@ -213,12 +213,8 @@ impl EditorSession {
         s.view.settings = settings;
         s.restore_choice();
         s.save_chat();
-        s.view.message = if s.view.settings.user.turkish {
-            "Ayarlar kaydedildi."
-        } else {
-            "Settings saved."
-        }
-        .into();
+        // The chat would grow over the scene for a message of its own.
+        self.message = Some(Notice::info("Settings saved."));
         Ok(())
     }
 
@@ -359,6 +355,10 @@ mod tests {
         prefs.user.high_contrast = true;
         e.dispatch(Request::SaveSettings(prefs.clone()))?;
         assert!(!e.grid);
+        // Said once below the scene. A line in the chat would take a third of the scene.
+        let said = e.message.as_ref().map(|notice| notice.text.as_ref());
+        assert_eq!(said, Some("Settings saved."));
+        assert_eq!(e.studio.view.message, "");
         e.studio
             .verified_model(Provider::OpenAi, "gpt-5.2".into())?;
         e.studio.record_answer("Retain the door.".into());

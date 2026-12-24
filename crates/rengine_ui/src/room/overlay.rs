@@ -561,6 +561,9 @@ impl Panels {
         let mut command = None;
         let left = area.left() + 12.;
         let mut top = area.top() + 52.;
+        if crate::panels::tools_below(area, model) {
+            top += 38.;
+        }
         // The lowest line belongs to the hints.
         let bottom = area.bottom() - 48.;
         let beside = area.width() >= PEOPLE + 36. + 330.;

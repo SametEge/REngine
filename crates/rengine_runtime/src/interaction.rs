@@ -18,6 +18,9 @@ const AXES: [(Vec3, &str, Color32); 3] = [
     (Vec3::Z, "Z", Color32::from_rgb(98, 176, 255)),
 ];
 
+/// Space around the center of the selection that its upper handle needs.
+pub(crate) const HANDLE: Vec2 = Vec2::new(9.0, gizmo::LENGTH + 8.0);
+
 #[derive(Default)]
 pub(crate) struct InteractionResult {
     pub(crate) actions: Vec<Action>,

@@ -507,6 +507,97 @@ fn composer_fits_turkish_and_english_at_minimum_and_full_widths() {
 }
 
 #[test]
+fn the_bar_of_the_chat_keeps_its_buttons_apart_at_every_width()
+-> Result<(), rengine_core::SceneError> {
+    use rengine_core::{EntityUid, SceneEntity, SceneOp, Shape, Transform};
+    let mut app = Harness::default();
+    app.scene.edit(&[SceneOp::SpawnEntity {
+        entity: EntityUid::generate(),
+        data: SceneEntity {
+            components: Default::default(),
+            gameplay: None,
+            name: "Camp / A log bench with a very long name".into(),
+            shape: Shape::Cube,
+            transform: Transform {
+                translation: [0.; 3],
+                rotation: [0., 0., 0., 1.],
+                scale: [1.; 3],
+            },
+            color: [0.5; 3],
+        },
+    }])?;
+    app.panels.drafts = vec!["Later".into(); 12];
+    for width in [900., 960., 1024., 1100., 1200., 1290., 1372.] {
+        app.size = Some(vec2(width, 700.));
+        for turkish in [false, true] {
+            app.assistant.settings.user.turkish = turkish;
+            app.frame(vec![]);
+            let scene = app.frame(vec![]).viewport.rect;
+            let bar = Rect::from_min_size(scene.left_bottom(), vec2(scene.width(), 40.));
+            let mut texts: Vec<_> = app
+                .labels
+                .iter()
+                .filter(|(_, r)| bar.intersects(*r))
+                .collect();
+            texts.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            for pair in texts.windows(2) {
+                let gap = pair[1].1.left() - pair[0].1.right();
+                assert!(gap >= 9., "{width} {turkish} {pair:?}");
+            }
+            let last = texts
+                .last()
+                .map(|(text, r)| (text.as_str(), r.right() < bar.right() - 8.));
+            assert_eq!(
+                last,
+                Some((if turkish { "Geçmiş" } else { "History" }, true))
+            );
+            let skills = if turkish { "Beceriler" } else { "Skills" };
+            assert!(texts.iter().any(|(text, _)| text == skills), "{width}");
+        }
+    }
+    // The drafts stay in reach where the bar has no room for them.
+    app.size = Some(vec2(900., 700.));
+    app.assistant.settings.user.turkish = false;
+    app.press_label("History");
+    app.press_label("Drafts (12)");
+    app.press_label("Open drafts…");
+    assert!(matches!(
+        app.panels.dialog,
+        Some(crate::panels::Dialog::Drafts)
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_narrow_scene_keeps_the_tools_below_the_view() {
+    let mut app = Harness::default();
+    for (width, below) in [(900., true), (960., true), (1200., false)] {
+        app.size = Some(vec2(width, 540.));
+        for turkish in [false, true] {
+            app.assistant.settings.user.turkish = turkish;
+            app.frame(vec![]);
+            let scene = app.frame(vec![]).viewport.rect;
+            let view = app.target(if turkish { "Uçuş" } else { "Fly" });
+            let names = if turkish {
+                ["Taşı", "Döndür", "Ölçek", "Dünya", "0.25"]
+            } else {
+                ["Move", "Rotate", "Scale", "World", "0.25"]
+            };
+            for name in names {
+                let place = app.target(name);
+                assert!(scene.shrink(20.).contains(place), "{name} {width}");
+                assert_eq!(place.y > view.y + 25., below, "{name} {width}");
+            }
+        }
+    }
+    app.playing = true;
+    app.size = Some(vec2(900., 540.));
+    app.frame(vec![]);
+    app.frame(vec![]);
+    assert!(!app.labels.iter().any(|(text, _)| text == "Döndür"));
+}
+
+#[test]
 fn codex_quota_windows_stack_on_narrow_screens_and_keep_remaining_visible() {
     use rengine_ai::provider::{
         Provider,

@@ -214,29 +214,42 @@ fn reasoning_picker(ui: &mut Ui, panels: &mut Panels, v: &AssistantView, free: b
     }
 }
 
-fn context_picker(ui: &mut Ui, ctx: &mut Attachments, model: &PanelModel<'_>) {
+/// Width of a button with this caption, together with the gap behind it.
+fn footprint(ui: &Ui, caption: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui
+        .painter()
+        .layout_no_wrap(caption.to_owned(), font, theme().text);
+    text.size().x + ui.spacing().button_padding.x * 2. + ui.spacing().item_spacing.x
+}
+
+/// The first of these captions that fits into `space`.
+fn fitting(ui: &Ui, space: f32, captions: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut captions = captions.into_iter();
+    captions.find(|caption| footprint(ui, caption) <= space)
+}
+
+fn context_picker(ui: &mut Ui, ctx: &mut Attachments, model: &PanelModel<'_>, space: f32) {
     let selected = model
         .selected
+        .filter(|_| ctx.selection)
         .and_then(|id| model.project.entities().get(&id));
-    let mut summary = if ctx.scene {
+    let start = if ctx.scene {
         tr("Scene", "Sahne")
     } else {
         tr("Context", "Bağlam")
-    }
-    .to_owned();
-    if ctx.selection
-        && let Some(obj) = selected
-    {
-        summary.push_str(" · ");
-        summary.push_str(&short(
-            obj.name.rsplit(" / ").next().unwrap_or(&obj.name),
-            if ui.available_width() < 450. { 8 } else { 16 },
-        ));
-    }
-    if !ctx.pins.is_empty() {
-        summary.push_str(&format!(" +{}", ctx.pins.len()));
-    }
-    ui.menu_button(RichText::new(format!("+  {summary}")).color(theme().mid), |ui| {
+    };
+    let pins = match ctx.pins.len() {
+        0 => String::new(),
+        count => format!(" +{count}"),
+    };
+    let bare = format!("+  {start}{pins}");
+    let named = selected.into_iter().flat_map(|object| {
+        let name = object.name.rsplit(" / ").next().unwrap_or(&object.name);
+        [16, 8, 4].map(|length| format!("+  {start} · {}{pins}", short(name, length)))
+    });
+    let caption = fitting(ui, space, named).unwrap_or(bare);
+    ui.menu_button(RichText::new(caption).color(theme().mid), |ui| {
         ui.set_width(288.);
         ui.strong(tr("Attach to chat", "Sohbete ekle"));
         crate::controls::tick(ui, &mut ctx.scene, tr("Scene · lighting and up to 128 objects", "Sahne · ışık ve en fazla 128 nesne"));
@@ -348,6 +361,8 @@ impl Panels {
             Rect::from_min_size(area.min + vec2(0., 8.), vec2(area.width(), 29.)),
         );
         let free = !model.playing && !v.busy && v.review.is_none();
+        // Whether the drafts found no place in the bar and move into the history.
+        let mut drafts = false;
         header.horizontal_centered(|ui| {
             let (r, hit) = ui.allocate_exact_size(vec2(94., 26.), Sense::click());
             let p = ui.painter();
@@ -411,11 +426,16 @@ impl Panels {
             } else if folded || v.review.is_some() {
                 model_picker(ui, self, v, free);
                 super::context::control(ui, self, v, free);
-            } else if area.width() < 860. {
-                self.attachments_and_drafts(ui, model);
-                self.usage_button(ui, v);
             } else {
-                self.usage_button(ui, v);
+                // These two always stand at the right end. The rest shares what they leave.
+                let end = footprint(ui, tr("History", "Geçmiş"))
+                    + footprint(ui, tr("Skills", "Beceriler"));
+                if area.width() < 860. {
+                    let space = ui.available_width() - end;
+                    drafts = !self.attachments_and_drafts(ui, model, space);
+                }
+                let space = ui.available_width() - end;
+                self.usage_button(ui, v, space);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if folded && v.busy {
@@ -441,6 +461,11 @@ impl Panels {
                             {
                                 self.ai.request = Some(Request::Conversation(None));
                                 ui.close();
+                            }
+                            if drafts {
+                                let caption = self.drafts_caption();
+                                ui.menu_button(caption, |ui| self.draft_entries(ui));
+                                ui.separator();
                             }
                             if v.threads.is_empty() {
                                 ui.weak(tr(
@@ -628,7 +653,9 @@ impl Panels {
         });
     }
 
-    fn usage_button(&mut self, ui: &mut Ui, v: &AssistantView) {
+    /// The way to the accounts. The header of the window has one too, so in a narrow bar this
+    /// one is the first to go.
+    fn usage_button(&mut self, ui: &mut Ui, v: &AssistantView, space: f32) {
         let name = v
             .accounts
             .selected()
@@ -639,10 +666,9 @@ impl Panels {
         } else {
             tr("Usage", "Kullanım")
         };
-        let caption = if ui.available_width() < 280. {
-            short(&name, 8)
-        } else {
-            format!("{name} · {status}")
+        let captions = [format!("{name} · {status}"), short(&name, 8)];
+        let Some(caption) = fitting(ui, space, captions) else {
+            return;
         };
         if ui
             .button(RichText::new(caption).color(if v.accounts.hold.is_some() {
@@ -657,32 +683,43 @@ impl Panels {
             self.dialog = Some(Dialog::Account);
         }
     }
-    fn attachments_and_drafts(&mut self, ui: &mut Ui, model: &PanelModel<'_>) {
+    /// Offer both within `space`. Returns whether the drafts found a place there.
+    fn attachments_and_drafts(&mut self, ui: &mut Ui, model: &PanelModel<'_>, space: f32) -> bool {
         self.ai
             .chat
             .context
             .pins
             .retain(|id| model.project.entities().contains_key(id));
-        context_picker(ui, &mut self.ai.chat.context, model);
-        ui.menu_button(
-            format!("{} ({})", tr("Drafts", "Taslaklar"), self.drafts.len()),
-            |ui| {
-                if ui
-                    .add_enabled(
-                        !self.draft.trim().is_empty(),
-                        Button::new(tr("Save draft", "Taslağı kaydet")),
-                    )
-                    .clicked()
-                {
-                    self.drafts.push(std::mem::take(&mut self.draft));
-                    ui.close();
-                }
-                if ui.button(tr("Open drafts…", "Taslakları aç…")).clicked() {
-                    self.dialog = Some(Dialog::Drafts);
-                    ui.close();
-                }
-            },
-        );
+        let before = ui.available_width();
+        context_picker(ui, &mut self.ai.chat.context, model, space);
+        let space = space - (before - ui.available_width());
+        let caption = self.drafts_caption();
+        let fits = footprint(ui, &caption) <= space;
+        if fits {
+            ui.menu_button(caption, |ui| self.draft_entries(ui));
+        }
+        fits
+    }
+
+    fn drafts_caption(&self) -> String {
+        format!("{} ({})", tr("Drafts", "Taslaklar"), self.drafts.len())
+    }
+
+    fn draft_entries(&mut self, ui: &mut Ui) {
+        if ui
+            .add_enabled(
+                !self.draft.trim().is_empty(),
+                Button::new(tr("Save draft", "Taslağı kaydet")),
+            )
+            .clicked()
+        {
+            self.drafts.push(std::mem::take(&mut self.draft));
+            ui.close();
+        }
+        if ui.button(tr("Open drafts…", "Taslakları aç…")).clicked() {
+            self.dialog = Some(Dialog::Drafts);
+            ui.close();
+        }
     }
 
     fn compose(&mut self, ui: &mut Ui, model: &PanelModel<'_>, actions: &mut Vec<Action>) {
@@ -751,7 +788,7 @@ impl Panels {
             super::context::control(ui,self,v,!v.busy);
             if area.width()>=860. {
                 ui.separator();
-                self.attachments_and_drafts(ui,model);
+                self.attachments_and_drafts(ui, model, f32::INFINITY);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if v.busy {

@@ -670,7 +670,9 @@ impl EditorSession {
         if self.studio.preview().is_some() {
             let changes = visit.proposal.iter().flat_map(|p| &p.changes);
             let entry = entry(Uuid::nil(), &changes.cloned().collect::<Vec<_>>());
-            let subject = entry.map(|entry| entry.name).filter(|_| share);
+            // One name out of several objects would only point at a random one.
+            let entry = entry.filter(|entry| entry.alone && share);
+            let subject = entry.map(|entry| entry.name);
             return (Activity::Ai(AiStage::Review), subject);
         }
         if let Some(subject) = &visit.subject {
