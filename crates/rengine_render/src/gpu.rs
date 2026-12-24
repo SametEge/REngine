@@ -413,6 +413,28 @@ impl Attempt {
         }
     }
 
+    /// Draw the first picture without a window, as Setup does before the first start. The window
+    /// can still refuse the card later.
+    pub async fn prove(&self) -> Result<Proof, GpuError> {
+        let adapter = self.api.instance();
+        let adapter = adapter.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        });
+        let adapter = adapter.await.map_err(|_| GpuError::NoCard(self.api))?;
+        let info = adapter.get_info();
+        let kind = Kind::of(info.device_type);
+        if !self.software && kind == Kind::Software {
+            return Err(GpuError::NoCard(self.api));
+        }
+        start(&adapter, Quality::default()).await?;
+        Ok(Proof {
+            api: self.api,
+            card: CardId::of(&info),
+            kind,
+        })
+    }
+
     /// Load the drivers and bind the window at once, on the thread that owns the window.
     pub fn connect(
         &self,
@@ -420,6 +442,17 @@ impl Attempt {
     ) -> Result<Connection, GpuError> {
         self.load().bind(window)
     }
+}
+
+/// A card that drew a picture without a window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proof {
+    /// Interface that worked.
+    pub api: Api,
+    /// The card.
+    pub card: CardId,
+    /// What the card is.
+    pub kind: Kind,
 }
 
 /// Loaded drivers of one interface.

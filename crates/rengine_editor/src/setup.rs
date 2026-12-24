@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use rengine_render::wgpu;
+use rengine_render::gpu::{Attempt, GpuError, Kind, Proof, Wish, attempts};
 
 /// A driver that needs longer than this does not hold up the installation.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -32,32 +32,30 @@ enum Graphics {
     Silent = 12,
 }
 
-fn rate(kind: wgpu::DeviceType, usable: bool) -> Graphics {
-    match (usable, kind) {
-        (false, _) => Graphics::Missing,
-        (true, wgpu::DeviceType::Cpu) => Graphics::Software,
-        (true, _) => Graphics::Card,
+fn rate(kind: Kind) -> Graphics {
+    match kind {
+        Kind::Software => Graphics::Software,
+        Kind::Discrete | Kind::Integrated | Kind::Other => Graphics::Card,
     }
 }
 
-/// Ask for the same adapter and limits as the editor window, but without a window.
+/// Go through the same ways to start drawing as the editor window, but without a window.
 fn probe() -> (Graphics, String) {
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }));
-    let Ok(adapter) = adapter else {
-        return (Graphics::Missing, "no adapter".into());
-    };
-    let device = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("REngine setup check"),
-        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-        ..Default::default()
-    }));
-    let info = adapter.get_info();
-    let name = format!("{}, {:?}", info.name, info.backend);
-    (rate(info.device_type, device.is_ok()), name)
+    first(|way| pollster::block_on(way.prove()))
+}
+
+/// The first way that works, or the reason of the last one.
+fn first(mut prove: impl FnMut(&Attempt) -> Result<Proof, GpuError>) -> (Graphics, String) {
+    let mut why = String::new();
+    for attempt in attempts(&Wish::default(), &[]) {
+        match prove(&attempt) {
+            Ok(Proof { api, card, kind }) => {
+                return (rate(kind), format!("{}, {}", card.name, api.label()));
+            }
+            Err(error) => why = error.to_string(),
+        }
+    }
+    (Graphics::Missing, why)
 }
 
 fn check() -> ExitCode {
@@ -146,6 +144,8 @@ pub(crate) fn answer(mut arguments: impl Iterator<Item = OsString>) -> Option<Ex
 
 #[cfg(test)]
 mod tests {
+    use rengine_render::gpu::{Api, CardId};
+
     use super::*;
 
     fn ask(arguments: &[&str]) -> Option<ExitCode> {
@@ -154,13 +154,51 @@ mod tests {
 
     #[test]
     fn setup_reads_different_numbers_for_different_computers() {
-        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu};
-        assert_eq!(rate(DiscreteGpu, true) as u8, 0);
-        assert_eq!(rate(IntegratedGpu, true) as u8, 0);
-        assert_eq!(rate(Cpu, true) as u8, 10);
-        assert_eq!(rate(Cpu, false) as u8, 11);
-        assert_eq!(rate(DiscreteGpu, false) as u8, 11);
+        let drawn = |kind| first(|way| Ok(proof(way, kind))).0 as u8;
+        assert_eq!(drawn(Kind::Discrete), 0);
+        assert_eq!(drawn(Kind::Integrated), 0);
+        assert_eq!(drawn(Kind::Other), 0);
+        assert_eq!(drawn(Kind::Software), 10);
+        let (nothing, why) = first(|way| Err(GpuError::NoCard(way.api)));
+        assert_eq!((nothing as u8, why.contains("OpenGL")), (11, true), "{why}");
         assert_eq!(Graphics::Silent as u8, 12);
+    }
+
+    fn proof(way: &Attempt, kind: Kind) -> Proof {
+        let card = CardId {
+            name: "Card".into(),
+            ..CardId::default()
+        };
+        let api = way.api;
+        Proof { api, card, kind }
+    }
+
+    /// The editor window goes on to the next interface, so Setup must not warn before it.
+    #[test]
+    fn a_broken_first_interface_is_no_reason_for_a_warning() {
+        let broken = Api::NATIVE[0];
+        let mut asked = vec![];
+        let (graphics, name) = first(|way| {
+            asked.push((way.api, way.software));
+            if way.api == broken {
+                Err(GpuError::NoCard(broken))
+            } else {
+                Ok(proof(way, Kind::Integrated))
+            }
+        });
+        assert_eq!(graphics, Graphics::Card);
+        assert_eq!(asked[0], (broken, false));
+        assert!(asked.len() == 2 && asked[1].0 != broken && !asked[1].1);
+        assert_eq!(name, format!("Card, {}", asked[1].0.label()));
+        // Drawing on the processor comes only after every card.
+        let (graphics, _) = first(|way| {
+            if way.software {
+                Ok(proof(way, Kind::Software))
+            } else {
+                Err(GpuError::Silent)
+            }
+        });
+        assert_eq!(graphics, Graphics::Software);
     }
 
     #[test]
