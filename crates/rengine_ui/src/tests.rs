@@ -51,6 +51,27 @@ fn kanat_icon_is_transparent_and_theme_text_is_legible() -> Result<(), &'static 
     Ok(())
 }
 
+#[test]
+fn boxes_to_tick_and_choices_are_outlined_while_they_are_empty() {
+    use crate::controls::{MARK, configure, pick, tick};
+    let ctx = Context::default();
+    configure(&ctx, false);
+    let pass = ctx.run(RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            tick(ui, &mut false, "Sunlight");
+            pick(ui, &mut 1, 2, "English");
+        });
+    });
+    let shapes = || pass.shapes.iter().map(|s| &s.shape);
+    let square = shapes().any(|s| {
+        matches!(s, egui::Shape::Rect(r) if r.rect.width() < 20.
+            && r.corner_radius.nw <= 3 && r.stroke.color == MARK && r.fill != MARK)
+    });
+    let ring = shapes()
+        .any(|s| matches!(s, egui::Shape::Circle(c) if c.stroke.color == MARK && c.fill != MARK));
+    assert!(square && ring, "{square} {ring}");
+}
+
 #[derive(Default)]
 struct Harness {
     ctx: Context,

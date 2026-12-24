@@ -302,8 +302,7 @@ impl Panels {
                             .manifest()
                             .map_or("", |manifest| manifest.description.as_str());
                         let check = Checkbox::new(&mut on, format!("/{}", skill.name));
-                        if ui
-                            .add_enabled(free, check)
+                        if crate::controls::hollow(ui, 3, |ui| ui.add_enabled(free, check))
                             .on_hover_text(about)
                             .on_disabled_hover_text(view.obstacle())
                             .changed()

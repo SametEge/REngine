@@ -134,6 +134,40 @@ pub(crate) fn configure(ctx: &egui::Context, high_contrast: bool) {
     });
 }
 
+/// Outlines for boxes to tick and round choices, so that they can be recognized while they are empty.
+pub(crate) fn hollow<R>(ui: &mut Ui, corner: u8, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let before = ui.style().clone();
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke.color = widgets.inactive.bg_fill;
+    widgets.inactive.bg_fill = theme().inset;
+    for style in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+    ] {
+        style.corner_radius = corner.into();
+        style.fg_stroke.width = 2.;
+    }
+    let result = add(ui);
+    ui.set_style(before);
+    result
+}
+
+/// A box to tick.
+pub(crate) fn tick<'a>(ui: &mut Ui, on: &'a mut bool, text: impl egui::IntoAtoms<'a>) -> Response {
+    hollow(ui, 3, |ui| ui.checkbox(on, text))
+}
+
+/// One of several choices, only one of which is possible.
+pub(crate) fn pick<'a, T: PartialEq>(
+    ui: &mut Ui,
+    now: &mut T,
+    choice: T,
+    text: impl egui::IntoAtoms<'a>,
+) -> Response {
+    hollow(ui, 7, |ui| ui.radio_value(now, choice, text))
+}
+
 pub(crate) fn type_name(shape: Shape) -> &'static str {
     match shape {
         Shape::Cube => tr("Cube", "Küp"),

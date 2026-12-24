@@ -357,8 +357,7 @@ pub(crate) fn show(
             }
             ui.separator();
             let mut alt = model.project.alternate_keys();
-            if ui
-                .checkbox(&mut alt, tr("Game keys · ZQSD", "Oyun tuşları · ZQSD"))
+            if crate::controls::tick(ui, &mut alt, tr("Game keys · ZQSD", "Oyun tuşları · ZQSD"))
                 .on_hover_text(tr(
                     "WASD when off. Arrow keys always work.",
                     "Kapalıyken WASD. Ok tuşları her zaman etkin.",
@@ -703,16 +702,21 @@ pub(crate) fn show(
                                         .speed(0.01)
                                         .range(0.001..=1000.),
                                 );
-                                ui.checkbox(&mut next.z_up, tr("Z is up", "Z yukarı"));
+                                crate::controls::tick(
+                                    ui,
+                                    &mut next.z_up,
+                                    tr("Z is up", "Z yukarı"),
+                                );
                             }
                             if r.kind == rengine_core::Kind::Texture {
-                                ui.checkbox(
+                                crate::controls::tick(
+                                    ui,
                                     &mut next.preserve_tint,
                                     tr("Keep the object color", "Uygularken nesne rengini koru"),
                                 );
                             }
                             if r.kind == rengine_core::Kind::Audio {
-                                ui.checkbox(&mut next.looped, tr("Loop", "Döngü"));
+                                crate::controls::tick(ui, &mut next.looped, tr("Loop", "Döngü"));
                                 ui.add(egui::Slider::new(&mut next.gain_db, -60..=0).text("dB"));
                             }
                             keep_menu_draft(ui, key, next.clone());

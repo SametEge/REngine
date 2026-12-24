@@ -366,8 +366,8 @@ fn details(ui: &mut Ui, settings: &mut Settings, view: &View, command: &mut Opti
         |ui| {
             caption(ui, tr("Language of the game menu", "Oyun menüsünün dili"));
             ui.horizontal(|ui| {
-                ui.radio_value(turkish, false, "English");
-                ui.radio_value(turkish, true, "Türkçe");
+                crate::controls::pick(ui, turkish, false, "English");
+                crate::controls::pick(ui, turkish, true, "Türkçe");
             });
         },
         |ui| {

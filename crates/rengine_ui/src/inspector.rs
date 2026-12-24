@@ -384,7 +384,7 @@ fn fields(
         false,
         &mut |ui, out| {
             let mut hidden = entity.components.hidden;
-            if ui.checkbox(&mut hidden, tr("Hide", "Gizle")).changed() {
+            if crate::controls::tick(ui, &mut hidden, tr("Hide", "Gizle")).changed() {
                 out.push(Action::Hide(id, hidden));
             }
         },
@@ -395,8 +395,7 @@ fn fields(
         false,
         &mut |ui, _| {
             let mut solid = model.project.is_solid(entity);
-            if ui
-                .checkbox(&mut solid, tr("Box collision", "Kutu çarpışması"))
+            if crate::controls::tick(ui, &mut solid, tr("Box collision", "Kutu çarpışması"))
                 .changed()
             {
                 d.components.collider = solid;
@@ -466,15 +465,17 @@ fn fields(
         "components bileşen ışık light kamera camera hud oyuncu player",
         true,
         &mut |ui, out| {
-            ui.checkbox(
+            crate::controls::tick(
+                ui,
                 &mut d.components.camera,
                 tr("Camera at the start", "Başlangıç kamerası"),
             );
-            ui.checkbox(
+            crate::controls::tick(
+                ui,
                 &mut d.components.hud,
                 tr("HUD · Show the object name", "HUD · Nesne adını göster"),
             );
-            ui.checkbox(&mut d.components.light, tr("Sunlight", "Yönlü ışık"));
+            crate::controls::tick(ui, &mut d.components.light, tr("Sunlight", "Yönlü ışık"));
             if d.components.light {
                 let mut l = model.project.lighting();
                 let old = l;

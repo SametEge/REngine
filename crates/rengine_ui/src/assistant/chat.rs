@@ -239,8 +239,8 @@ fn context_picker(ui: &mut Ui, ctx: &mut Attachments, model: &PanelModel<'_>) {
     ui.menu_button(RichText::new(format!("+  {summary}")).color(theme().mid), |ui| {
         ui.set_width(288.);
         ui.strong(tr("Attach to chat", "Sohbete ekle"));
-        ui.checkbox(&mut ctx.scene, tr("Scene · lighting and up to 128 objects", "Sahne · ışık ve en fazla 128 nesne"));
-        ui.checkbox(&mut ctx.selection, tr("Follow the current selection", "Geçerli seçimi izle"));
+        crate::controls::tick(ui, &mut ctx.scene, tr("Scene · lighting and up to 128 objects", "Sahne · ışık ve en fazla 128 nesne"));
+        crate::controls::tick(ui, &mut ctx.selection, tr("Follow the current selection", "Geçerli seçimi izle"));
         ui.weak(tr("Pin up to 8 objects or assets across turns. Only metadata is sent.", "Sohbet boyunca en fazla 8 nesne veya varlık sabitleyin. Yalnızca üst veriler gönderilir."));
         ui.separator();
         ScrollArea::vertical()
@@ -264,14 +264,10 @@ fn context_picker(ui: &mut Ui, ctx: &mut Attachments, model: &PanelModel<'_>) {
                     };
                     ui.push_id(id, |ui| {
                         let mut check = pinned;
-                        if ui
-                            .add_enabled(
-                                pinned || ctx.pins.len() < 8,
-                                egui::Checkbox::new(&mut check, short(&label, 38)),
-                            )
-                            .on_hover_text(&label)
-                            .changed()
-                        {
+                        let place = pinned || ctx.pins.len() < 8;
+                        let one = egui::Checkbox::new(&mut check, short(&label, 38));
+                        let one = crate::controls::hollow(ui, 3, |ui| ui.add_enabled(place, one));
+                        if one.on_hover_text(&label).changed() {
                             if check {
                                 ctx.pins.push(id)
                             } else {

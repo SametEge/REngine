@@ -244,7 +244,8 @@ fn share(ui: &mut Ui, form: &mut Form, view: &View) {
     name_field(ui, form, view);
     let reach = form.reach.get_or_insert_with(|| first_reach(view));
     caption(ui, tr("Who can reach the room?", "Odaya kim ulaşabilsin?"));
-    ui.radio_value(
+    crate::controls::pick(
+        ui,
         &mut reach.network,
         true,
         tr("Computers in my network", "Ağımdaki bilgisayarlar"),
@@ -261,7 +262,8 @@ fn share(ui: &mut Ui, form: &mut Form, view: &View) {
             );
         });
     });
-    ui.radio_value(
+    crate::controls::pick(
+        ui,
         &mut reach.network,
         false,
         tr("Only this computer", "Yalnızca bu bilgisayar"),
@@ -566,7 +568,7 @@ fn people(ui: &mut Ui, form: &mut Form, view: &View) -> Option<Command> {
             "Show my proposals in the scene before I approve them",
             "Önerilerimi, onaylamadan önce sahnede göster",
         );
-        if ui.checkbox(&mut shared, text).changed() {
+        if crate::controls::tick(ui, &mut shared, text).changed() {
             command = Some(Command::SharePreviews(shared));
         }
     });
@@ -577,7 +579,7 @@ fn people(ui: &mut Ui, form: &mut Form, view: &View) -> Option<Command> {
                 "People who only look around see proposals too",
                 "Yalnızca izleyenler de önerileri görsün",
             );
-            if ui.checkbox(&mut open, text).changed() {
+            if crate::controls::tick(ui, &mut open, text).changed() {
                 command = Some(Command::OpenPreviews(open));
             }
         });
@@ -683,7 +685,7 @@ fn invite(ui: &mut Ui, form: &mut Form, view: &View) -> Option<Command> {
     );
     ui.horizontal_wrapped(|ui| {
         for role in [Role::Editor, Role::Viewer] {
-            ui.radio_value(&mut form.role, role, right(role));
+            crate::controls::pick(ui, &mut form.role, role, right(role));
         }
     });
     ui.horizontal_wrapped(|ui| {

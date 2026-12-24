@@ -188,7 +188,11 @@ pub(super) fn control(ui: &mut Ui, panels: &mut Panels, v: &AssistantView, free:
                         .max_percent();
                     threshold = threshold.min(max);
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut auto, tr("Auto-compact", "Otomatik sıkıştır"));
+                        crate::controls::tick(
+                            ui,
+                            &mut auto,
+                            tr("Auto-compact", "Otomatik sıkıştır"),
+                        );
                         ui.add(egui::Slider::new(&mut threshold, 1..=max).suffix("%"));
                     });
                     if auto != prefs.automatic

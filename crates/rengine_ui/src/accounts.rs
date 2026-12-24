@@ -207,7 +207,7 @@ fn waiting_message(ui: &mut Ui, v: &AssistantView, h: &Hold) -> Option<Command> 
             "After reset, verify and send this message once on the original profile. Charges may apply.",
             "Kota yenilenince ilk profili doğrula ve mesajı bir kez gönder. Ücret oluşabilir.",
         );
-        if ui.checkbox(&mut armed, consent).changed() {
+        if crate::controls::tick(ui, &mut armed, consent).changed() {
             cmd = Some(Command::Arm(armed));
         }
     } else {
@@ -332,15 +332,15 @@ impl Assistant {
             ui.add_space(3.);
             let mut auto = a.automatic;
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .checkbox(
-                        &mut auto,
-                        tr(
-                            "Check approved backups when quota runs out",
-                            "Kota bittiğinde seçtiğim yedekleri kontrol et",
-                        ),
-                    )
-                    .changed()
+                if crate::controls::tick(
+                    ui,
+                    &mut auto,
+                    tr(
+                        "Check approved backups when quota runs out",
+                        "Kota bittiğinde seçtiğim yedekleri kontrol et",
+                    ),
+                )
+                .changed()
                 {
                     cmd = Some(Command::Automatic(auto));
                 }
@@ -421,7 +421,7 @@ impl Assistant {
                     | rengine_ai::provider::Provider::Anthropic
                     | rengine_ai::provider::Provider::Gemini
             );
-            if allowed && ui.checkbox(&mut backup, tr("Backup", "Yedek")).changed() {
+            if allowed && crate::controls::tick(ui, &mut backup, tr("Backup", "Yedek")).changed() {
                 *cmd = Some(Command::Backup(id, backup));
             }
 
