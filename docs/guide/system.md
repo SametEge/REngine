@@ -55,7 +55,7 @@ For the 2,988 objects REngine used 50 to 241 MB of graphics memory, depending on
 
 A test program drew these pictures without a window. The editor with all its panels was not measured. You find the numbers of your own computer under **Settings** › **Graphics**. A click on the gear at the top right opens the settings. Switch on **Numbers in the 3D view** to see them while you work.
 
-![The page Graphics in the settings, with the graphics cards, the quality and the measured numbers](../images/graphics.jpg)
+![The page Graphics in the settings, with the graphics card in use, the quality and the measured numbers](../images/graphics.jpg)
 
 ## Known limits
 
