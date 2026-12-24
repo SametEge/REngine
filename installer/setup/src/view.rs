@@ -827,7 +827,8 @@ fn working_page(ui: &mut Ui, session: &mut Session, kind: Kind, fresh: bool) {
                 // Nobody knows how long a driver takes to answer.
                 .animate(step == Step::Checking),
         );
-        small(ui, format!("{} %", (whole * 100.) as u32), DIM);
+        let percent = ((whole * 100.) as u32).to_string();
+        small(ui, t("{}%", "%{}").replace("{}", &percent), DIM);
     });
 }
 

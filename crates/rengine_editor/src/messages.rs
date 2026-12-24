@@ -39,25 +39,25 @@ impl Cause {
     fn turkish(self) -> &'static str {
         match self {
             Self::Graphics => {
-                "REngine durdu, çünkü ekran kartını kullanamadı. Kaydedilmiş projelerin güvende. \
-                 Ekran kartı sürücünü güncelle, bilgisayarı yeniden başlat ve tekrar dene. \
+                "REngine durdu, çünkü ekran kartını kullanamadı. Kaydedilmiş projeleriniz güvende. \
+                 Ekran kartı sürücünüzü güncelleyin, bilgisayarı yeniden başlatın ve tekrar deneyin. \
                  DirectX 12 veya Vulkan destekleyen bir ekran kartı gerekir."
             }
             Self::Resources => {
                 "REngine durdu, çünkü bilgisayarda yeterli boş bellek kalmadı. Kaydedilmiş \
-                 projelerin güvende. Başka programları kapatıp yeniden dene."
+                 projeleriniz güvende. Başka programları kapatıp yeniden deneyin."
             }
             Self::Window => {
-                "REngine penceresini açamadı. Kaydedilmiş projelerin güvende. Bilgisayarı \
-                 yeniden başlatıp tekrar dene."
+                "REngine penceresini açamadı. Kaydedilmiş projeleriniz güvende. Bilgisayarı \
+                 yeniden başlatıp tekrar deneyin."
             }
             Self::Internal => {
-                "REngine beklenmeyen bir hata yüzünden durdu. Kaydedilmiş projelerin güvende. \
-                 Yeniden başlat. Hata yine olursa en alttaki satırı bildir."
+                "REngine beklenmeyen bir hata yüzünden durdu. Kaydedilmiş projeleriniz güvende. \
+                 Yeniden başlatın. Hata yine olursa en alttaki satırı bildirin."
             }
             Self::Silent => {
-                "REngine zaten açık ama yanıt vermiyor. Biraz bekle veya açık pencereyi kapat, \
-                 sonra yeniden başlat."
+                "REngine zaten açık ama yanıt vermiyor. Biraz bekleyin veya açık pencereyi kapatıp \
+                 yeniden başlatın."
             }
         }
     }
@@ -127,7 +127,7 @@ mod tests {
             assert!(!text.contains("  "), "{text}");
             // Nobody has lost work by a start that came second.
             let safe = cause != Cause::Silent;
-            assert_eq!(parts[0].contains("projelerin güvende"), safe, "{text}");
+            assert_eq!(parts[0].contains("projeleriniz güvende"), safe, "{text}");
             assert_eq!(parts[1].contains("projects are safe"), safe, "{text}");
         }
     }
@@ -143,7 +143,7 @@ mod tests {
         ] {
             assert_eq!(Cause::from(&error), cause, "{error}");
         }
-        let advice = |cause: Cause| cause.explain(&"").contains("sürücünü güncelle");
+        let advice = |cause: Cause| cause.explain(&"").contains("sürücünüzü güncelleyin");
         for cause in ALL {
             assert_eq!(advice(cause), cause == Cause::Graphics, "{cause:?}");
         }
