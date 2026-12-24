@@ -64,6 +64,9 @@ fn folder(name: &str) -> io::Result<TempDir> {
     tempfile::Builder::new().prefix(name).tempdir()
 }
 
+/// Content of every file around the game that no player may receive.
+const AROUND: &str = "nur-hier-91c4";
+
 /// A project as the editor saves it. The game starts in its second scene.
 struct Sample {
     dir: TempDir,
@@ -171,6 +174,21 @@ impl Sample {
         fs::write(root.join("gizli günlük.txt"), "Sevgili günlük")?;
         fs::write(root.join(".env"), "MESHY_API_KEY=not-a-real-one")?;
         fs::write(root.join("assets/taslak.blend"), "BLENDER")?;
+        // What external AI programs, skills and rooms put there, or a person copied there.
+        for name in [
+            ".mcp.json",
+            ".claude/skills/rengine/SKILL.md",
+            ".codex/config.toml",
+            ".cursor/mcp.json",
+            ".agents/skills/rengine/SKILL.md",
+            "incoming/Taslak.gltf",
+            "rooms/6f0c3f0e/key.json",
+            "skills/boss/SKILL.md",
+        ] {
+            let file = root.join(name);
+            fs::create_dir_all(file.parent().ok_or("no folder")?)?;
+            fs::write(file, AROUND)?;
+        }
         let used = vec![format!("{a}.gltf"), format!("{b}.png"), format!("{c}.wav")];
         Ok(Self { dir, used })
     }
@@ -346,6 +364,10 @@ fn a_friend_receives_only_the_game_and_plays_it_to_the_end() -> Check {
     );
     let game = other.path().join(TITLE);
     assert_eq!(listing(&game)?, expected);
+    for file in &expected {
+        let bytes = fs::read(game.join(file))?;
+        assert!(!contains(&bytes, AROUND.as_bytes()), "{file}");
+    }
     let manifest = fs::read_to_string(game.join("data/game.json"))?;
     assert!(manifest.contains("Işıklı Kristal.gltf") && manifest.contains(TITLE));
     for private in [
