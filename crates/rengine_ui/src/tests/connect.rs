@@ -687,6 +687,77 @@ fn the_header_name_never_covers_another_control() {
     }
 }
 
+/// Rooms, the export, programs and the account share one line.
+#[test]
+fn nothing_in_the_header_lies_on_something_else() {
+    use crate::room::{Role, Status, View};
+    let apart = |rects: &[Rect], case: &str| {
+        for (i, a) in rects.iter().enumerate() {
+            for b in &rects[i + 1..] {
+                assert!(!a.shrink(0.5).intersects(*b), "{case}: {a:?} {b:?}");
+            }
+        }
+    };
+    let rooms = [
+        Status::Alone,
+        Status::Connecting,
+        Status::Live,
+        Status::Away,
+    ];
+    // The window cannot be narrower than the first one.
+    for width in [900., 960., 1024., 1149., 1150., 1372., 1920.] {
+        for turkish in [false, true] {
+            for (place, status) in rooms.into_iter().enumerate() {
+                for agents in [&[][..], &[AGENT], &[AGENT, Agent::Codex]] {
+                    let mut app = Harness {
+                        size: Some(vec2(width, 640.)),
+                        ..Default::default()
+                    };
+                    app.assistant.settings.user.turkish = turkish;
+                    if status != Status::Alone {
+                        app.home.room = View {
+                            status,
+                            ..super::room::view(Role::Owner)
+                        };
+                    }
+                    for agent in agents {
+                        let live = Program {
+                            live: true,
+                            ..Default::default()
+                        };
+                        app.home.connect.programs.insert(*agent, live);
+                    }
+                    app.frame(vec![]);
+                    app.frame(vec![]);
+                    let case = format!(
+                        "{width}, {turkish}, room {place}, {} programs",
+                        agents.len()
+                    );
+                    let buttons: Vec<_> = app.ctx.viewport(|view| {
+                        let all = view.prev_pass.widgets.layers().flat_map(|(_, all)| all);
+                        all.filter(|w| w.sense.senses_click() && w.rect.bottom() < 54.)
+                            .map(|w| w.rect)
+                            .collect()
+                    });
+                    // Projects, save, play, export, room, account and settings, then programs.
+                    let least = 7 + usize::from(!agents.is_empty());
+                    assert!(buttons.len() >= least, "{case}: {buttons:?}");
+                    let line = Rect::from_x_y_ranges(0. ..=width, 0. ..=54.);
+                    assert!(buttons.iter().all(|r| line.contains_rect(*r)), "{case}");
+                    apart(&buttons, &case);
+                    let texts: Vec<_> = app
+                        .labels
+                        .iter()
+                        .filter(|(text, r)| !text.is_empty() && r.center().y < 54.)
+                        .map(|(_, r)| *r)
+                        .collect();
+                    apart(&texts, &case);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn first_run_and_settings_offer_account_skill_and_skip() {
     use crate::hub::Screen;
