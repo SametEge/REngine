@@ -373,7 +373,8 @@ fn every_text_has_its_room_in_both_languages() -> Test {
                 if place.left() > RAIL {
                     room.max.x = room.max.x.min(SIZE.x - 30. - f32::from(AROUND));
                 }
-                if !example.scrolls && !room.expand(0.5).contains_rect(place) {
+                // The ink of “/” or “j” starts one pixel before the place of the letter.
+                if !example.scrolls && !room.expand(1.).contains_rect(place) {
                     faults.push(format!("{name}: {text:?} at {place} leaves {room}"));
                 }
                 for other in &screen.words[n + 1..] {
