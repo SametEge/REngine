@@ -51,13 +51,13 @@ impl Camera {
             ..Self::default()
         }
     }
-    /// Return to the first view without changing the selected tool.
-    pub(crate) fn reset(&mut self) {
+    /// Return to `view`, the first one of the scene, without changing the selected tool.
+    pub(crate) fn reset(&mut self, view: View) {
         *self = Self {
             tool: self.tool,
             local: self.local,
             snap: self.snap,
-            ..Self::default()
+            ..Self::at(view)
         };
     }
     pub(crate) fn view_projection(&self, aspect: f32) -> Mat4 {

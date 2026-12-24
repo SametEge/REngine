@@ -367,11 +367,7 @@ impl EditorSession {
         self.export.open(&mut files.view.export, &files.root, &key);
         self.load_skills(&key);
         self.grid = self.studio.view.settings.project.grid;
-        self.camera = if game::Round::from_scene(&self.project).is_some() {
-            Camera::at(rengine_game::View::course())
-        } else {
-            Camera::default()
-        };
+        self.camera = Camera::at(self.first_view());
         self.files.view.title = if doc.name.is_empty() {
             folder
                 .file_name()

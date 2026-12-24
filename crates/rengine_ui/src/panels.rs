@@ -1133,22 +1133,22 @@ fn viewport(
         )
     } else if model.playing && model.selected.is_none() {
         tr(
-            "RMB  Orbit     WASD  Fly     Esc  Stop",
+            "Right button  Orbit     WASD  Fly     Esc  Stop",
             "Sağ tuş  Döndür     WASD  Uç     Esc  Durdur",
         )
     } else if model.playing {
         tr(
-            "Arrows  Move test object     RMB  Orbit     Esc  Stop",
+            "Arrows  Move test object     Right button  Orbit     Esc  Stop",
             "Oklar  Test nesnesini taşı     Sağ tuş  Döndür     Esc  Durdur",
         )
     } else if r.width() > 485. {
         tr(
-            "RMB  Orbit     WASD  Fly     Wheel  Zoom     F  Focus",
+            "Right button  Orbit     WASD  Fly     Wheel  Zoom     F  Focus",
             "Sağ tuş  Döndür     WASD  Uç     Tekerlek  Yakınlaştır     F  Odaklan",
         )
     } else {
         tr(
-            "RMB  Orbit    WASD  Fly    F  Focus",
+            "Right button  Orbit    WASD  Fly    F  Focus",
             "Sağ tuş  Döndür    WASD  Uç    F  Odaklan",
         )
     };

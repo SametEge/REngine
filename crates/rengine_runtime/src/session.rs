@@ -9,7 +9,7 @@ use rengine_core::{
     Components, EntityUid, OpBatch, ProjectSnapshot, SceneEntity, SceneError, SceneOp, Shape,
     Transform,
 };
-use rengine_game::{Game, Player, course::Round, half_size};
+use rengine_game::{Game, Player, View, course::Round, half_size};
 use rengine_physics::PhysicsWorld;
 use rengine_render::Instance;
 use rengine_ui::{Action, Host, Notice};
@@ -168,6 +168,15 @@ impl EditorSession {
         }
     }
 
+    /// View with which the running game or the open scene begins.
+    pub(crate) fn first_view(&self) -> View {
+        let game = self.play.as_ref().and_then(|play| play.game.start_view());
+        game.unwrap_or_else(|| match Round::from_scene(&self.project) {
+            Some(_) => View::course(),
+            None => View::default(),
+        })
+    }
+
     fn toggle_play(&mut self) -> Result<(), EditorError> {
         self.camera.fly = false;
         self.follow_play();
@@ -235,7 +244,7 @@ impl EditorSession {
                 self.camera.snap = s;
             }
             Action::ToggleGrid => self.grid = !self.grid,
-            Action::ResetCamera => self.camera.reset(),
+            Action::ResetCamera => self.camera.reset(self.first_view()),
             Action::Focus(id) => {
                 if let Some(t) = self.framed(id) {
                     self.camera.focus(&t);

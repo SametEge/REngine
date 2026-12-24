@@ -255,6 +255,7 @@ fn first_game(turkish: bool, program: Option<PathBuf>) -> Test {
     let arrow = r.symbol(["Reset camera", "Kamerayı sıfırla"])?;
     r.a.click(arrow);
     assert_eq!(island(&r.a), [true; 6]);
+    assert_eq!(camera(&r.a), first);
 
     // 4. Move a coin
     let middle = ["Coin 02", "Altın 02"];
