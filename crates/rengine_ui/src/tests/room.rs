@@ -377,6 +377,18 @@ fn a_room_with_guests_closes_only_after_a_question() {
 }
 
 #[test]
+fn escape_answers_the_question_about_the_room_with_no() {
+    let mut app = inside(Role::Owner);
+    app.home.screen = crate::hub::Screen::Confirm;
+    app.frame(vec![]);
+    assert!(app.sees("1 person loses the connection."));
+    app.key(egui::Key::Escape);
+    let command = app.panels.take_project_command();
+    assert!(matches!(command, Some(crate::hub::Command::Cancel)));
+    assert!(app.panels.take_project_command().is_none(), "asked once");
+}
+
+#[test]
 fn feedback_of_the_dialog_is_dismissed_with_it() {
     let mut app = Harness::turkish();
     app.home.room.notice = Some(Notice::error("Open a project first."));

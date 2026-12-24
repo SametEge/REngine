@@ -907,7 +907,7 @@ fn question(ui: &mut Ui, ask: Ask, view: &View) -> Option<Option<Command>> {
         }
         Ask::Close => (
             tr("Close the room?", "Oda kapatılsın mı?").to_owned(),
-            closing(view.guests(), false),
+            closing(view.guests()),
             tr("Close the room", "Odayı kapat"),
             Command::Leave,
         ),
@@ -929,7 +929,7 @@ fn question(ui: &mut Ui, ask: Ask, view: &View) -> Option<Option<Command>> {
 }
 
 /// What happens to the others when a room closes.
-pub(crate) fn closing(guests: usize, informal: bool) -> String {
+pub(crate) fn closing(guests: usize) -> String {
     let first = match guests {
         0 => String::new(),
         1 => tr(
@@ -945,11 +945,7 @@ pub(crate) fn closing(guests: usize, informal: bool) -> String {
     };
     let rest = tr(
         "Everyone keeps a copy of the project. When you open the room again, the same people can return.",
-        if informal {
-            "Herkeste projenin bir kopyası kalır. Odayı yeniden açtığında aynı kişiler geri dönebilir."
-        } else {
-            "Herkeste projenin bir kopyası kalır. Odayı yeniden açtığınızda aynı kişiler geri dönebilir."
-        },
+        "Herkeste projenin bir kopyası kalır. Odayı yeniden açtığınızda aynı kişiler geri dönebilir.",
     );
     format!("{first} {rest}").trim_start().to_owned()
 }
@@ -1202,9 +1198,9 @@ mod tests {
 
     #[test]
     fn a_closed_room_names_the_people_who_lose_the_connection() {
-        assert!(closing(0, false).starts_with("Everyone"));
-        assert!(closing(1, false).starts_with("1 person loses"));
-        assert!(closing(3, true).starts_with("3 people lose"));
+        assert!(closing(0).starts_with("Everyone"));
+        assert!(closing(1).starts_with("1 person loses"));
+        assert!(closing(3).starts_with("3 people lose"));
     }
 
     #[test]

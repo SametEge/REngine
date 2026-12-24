@@ -485,7 +485,7 @@ impl Panels {
                             ));
                         }
                         if guests > 0 {
-                            let mut text = crate::room::closing(guests, true);
+                            let mut text = crate::room::closing(guests);
                             if unsaved {
                                 let first = tr("The room closes too.", "Oda da kapanır.");
                                 text = format!("{first} {text}");
@@ -523,6 +523,9 @@ impl Panels {
         // The room waits for this answer. Its dialog comes back afterwards.
         if let Some(dialog) = self.dialog.filter(|d| !matches!(d, Dialog::Room)) {
             self.modal(ctx, dialog, model)
+        } else if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            // The key that closes every other dialog also leaves everything as it is here.
+            self.file_request = Some(Command::Cancel);
         }
         PanelOutput {
             viewport,
