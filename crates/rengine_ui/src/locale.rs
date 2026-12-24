@@ -483,6 +483,48 @@ fn editor_status(text: &str) -> Option<&'static str> {
             "Konum, döndürme veya ölçek geçerli aralığın dışında."
         }
         "The color is not valid." => "Renk geçersiz.",
+        "Waiting for an eligible profile. Open Usage & accounts." => {
+            "Uygun bir profil bekleniyor. Kullanım ve hesaplar’ı açın."
+        }
+        "Could not update local account metadata. Check storage or reopen the editor." => {
+            "Yerel hesap bilgileri güncellenemedi. Diski kontrol edin veya düzenleyiciyi yeniden açın."
+        }
+        "Choose a unique profile name." => "Başka profilde olmayan bir ad seçin.",
+        "Enter a unique profile name." => "Başka profilde olmayan bir ad girin.",
+        "Enter a unique profile name and a valid model ID." => {
+            "Başka profilde olmayan bir ad ve geçerli bir model kimliği girin."
+        }
+        "Profile removed." => "Profil kaldırıldı.",
+        "Choose a profile in Usage & accounts first." => {
+            "Önce Kullanım ve hesaplar’da bir profil seçin."
+        }
+        "Wait canceled." => "Bekleme iptal edildi.",
+        "Approval expired. Review the waiting message." => {
+            "Onayın süresi doldu. Bekleyen mesajı yeniden inceleyin."
+        }
+        "Rate limit · waiting. Open Usage & accounts." => {
+            "Hız sınırı · bekleniyor. Kullanım ve hesaplar’ı açın."
+        }
+        "Quota reached · waiting. Open Usage & accounts." => {
+            "Kota doldu · bekleniyor. Kullanım ve hesaplar’ı açın."
+        }
+        "Review the waiting message in Usage & accounts first." => {
+            "Önce Kullanım ve hesaplar’da bekleyen mesajı inceleyin."
+        }
+        "Meshy is disabled in Settings." => "Meshy, Ayarlar’da kapalı.",
+        "Blender is disabled in Settings." => "Blender, Ayarlar’da kapalı.",
+        "This tool is disabled for the current model or settings." => {
+            "Bu araç, seçili model veya ayarlar için kapalı."
+        }
+        "Could not load user or project settings. Using defaults." => {
+            "Kullanıcı ve proje ayarları yüklenemedi. Varsayılan ayarlar kullanılacak."
+        }
+        "Could not load user settings. Using user defaults." => {
+            "Kullanıcı ayarları yüklenemedi. Varsayılan kullanıcı ayarları kullanılacak."
+        }
+        "Could not load project settings. Using project defaults." => {
+            "Proje ayarları yüklenemedi. Varsayılan proje ayarları kullanılacak."
+        }
         // Phase 6C, game export
         "Folder for the finished game" => "Oyunun kaydedileceği klasör",
         "This scene has no project folder. Create a project in the Project Center first." => {
@@ -527,6 +569,9 @@ fn editor_status(text: &str) -> Option<&'static str> {
         }
         "Settings and chats are not saved. Check free space and permissions." => {
             "Ayarlar ve sohbetler kaydedilmiyor. Boş alanı ve yazma iznini kontrol edin."
+        }
+        "Wait for the running export, or stop it first." => {
+            "Süren dışa aktarmanın bitmesini bekleyin veya önce onu durdurun."
         }
         // Phase 6E: skills
         "Use a SKILL.md file, a skill folder or a ZIP archive." => {
@@ -833,6 +878,17 @@ pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
         .and_then(|s| s.strip_suffix(" edits together. Undo with Ctrl+Z."))
     {
         return format!("{n} düzenleme birlikte uygulandı. Ctrl+Z ile geri alın.").into();
+    }
+    if let Some((start, tokens)) = text
+        .strip_suffix(" tokens available for input. Full history retained.")
+        .and_then(|s| s.split_once(" earlier entries summarized locally · ~"))
+        && let Some((how, entries)) = start.split_once(" · ")
+    {
+        let how = match how {
+            "Compact" => "Sıkıştırma",
+            _ => "Otomatik sıkıştırma",
+        };
+        return format!("{how} · {entries} eski kayıt yerelde özetlendi · girdi için yaklaşık {tokens} token var. Geçmişin tamamı duruyor.").into();
     }
     if let Some(progress) = text.strip_prefix("Generating · ") {
         return format!("Oluşturuluyor · {progress}").into();
@@ -1452,6 +1508,9 @@ mod tests {
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder)? {
                 let path = entry?.path();
+                if path.ends_with("tests") {
+                    continue;
+                }
                 let list = if path.is_dir() {
                     &mut folders
                 } else {

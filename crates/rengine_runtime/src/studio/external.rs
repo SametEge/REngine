@@ -75,6 +75,9 @@ impl EditorSession {
         selected: Option<EntityUid>,
         undo: bool,
     ) -> std::result::Result<(), SceneError> {
+        if !undo && let Some(result) = self.apply_in_room(batch.batch_id, selected) {
+            return result;
+        }
         if batch.base_revision != self.project.revision() {
             return Err(SceneError::Conflict);
         }

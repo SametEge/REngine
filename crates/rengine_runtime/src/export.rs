@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rengine_export::{Cancelled, ExportError, Finished, Progress, Report, Settings};
+use rengine_export::{Cancelled, ExportError, Finished, Progress, Report, Settings, Target};
 use rengine_ui::{
     Panels,
     export::{Advice, Command, Failure, View, Work, receiver},
@@ -35,6 +35,8 @@ const NO_FOLDER: &str =
     "This scene has no project folder. Create a project in the Project Center first.";
 const UNSAVED: &str = "Save the project first. The export uses the saved files.";
 const OCCUPIED: &str = "Stop Play or finish the current request first.";
+/// Answer to everything that would open another project in the meantime.
+pub(super) const RUNNING: &str = "Wait for the running export, or stop it first.";
 const STOPPED: &str = "The work stopped unexpectedly. Your project did not change. Try again.";
 const RECEIVER: &str =
     "The AI account changed. Read the receiver again before you send. Nothing was sent.";
@@ -50,6 +52,8 @@ struct Job {
     ended: Receiver<Ended>,
     thread: JoinHandle<()>,
     checking: bool,
+    /// The project was written during the check, so its results describe older files.
+    outdated: bool,
 }
 
 /// Local state of the export. The project never contains any of it.
@@ -130,7 +134,34 @@ impl Exporter {
             ended,
             thread,
             checking,
+            outdated: false,
         });
+    }
+
+    /// A game is being written. Another project would end that work.
+    pub(super) fn exporting(&self) -> bool {
+        self.job.as_ref().is_some_and(|job| !job.checking)
+    }
+
+    /// Player program and choices for a check that an external program asks for. The numbers for
+    /// the stores are those of the latest export of this project.
+    pub(super) fn check_for(&self, target: Target) -> (PathBuf, Settings) {
+        let settings = Settings {
+            target,
+            ..self.kept.clone().unwrap_or_default()
+        };
+        (self.program(), settings)
+    }
+
+    /// The results describe saved files that are no longer the present ones.
+    pub(super) fn outdate(&mut self, view: &mut View) {
+        if let Some(job) = &mut self.job {
+            job.outdated |= job.checking;
+        }
+        view.report = None;
+        if let Some(Err(Failure::Export(ExportError::Blocked(_)))) = view.outcome {
+            view.outcome = None;
+        }
     }
 
     /// End the work at its next safe point. Its result is not wanted any more.
@@ -146,6 +177,7 @@ impl Exporter {
         let Some(job) = &self.job else {
             return;
         };
+        let outdated = job.outdated;
         let ended = match job.ended.try_recv() {
             Err(TryRecvError::Empty) => {
                 view.work = Some(state(&job.progress, job.checking));
@@ -157,8 +189,8 @@ impl Exporter {
         self.job = None;
         view.work = None;
         match ended {
-            Some(Ended::Checked(Ok(report))) => view.report = Some(report),
-            Some(Ended::Checked(Err(Cancelled))) => {}
+            Some(Ended::Checked(Ok(report))) if !outdated => view.report = Some(report),
+            Some(Ended::Checked(_)) => {}
             Some(Ended::Exported(result)) => {
                 view.outcome = Some(result.map_err(Failure::Export));
             }
@@ -258,11 +290,8 @@ impl EditorSession {
         let (export, view) = (&mut self.export, &mut self.files.view.export);
         export.poll(view);
         if dirty {
-            // The results describe the saved files, and the next save replaces those.
-            view.report = None;
-            if let Some(Err(Failure::Export(ExportError::Blocked(_)))) = view.outcome {
-                view.outcome = None;
-            }
+            // The next save replaces the files that were checked.
+            export.outdate(view);
         }
         if std::mem::take(&mut export.unseen)
             && let Some(settings) = export.kept.clone()
@@ -453,4 +482,4 @@ impl EditorSession {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

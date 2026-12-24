@@ -452,6 +452,10 @@ impl EditorSession {
             return Err(INVALID);
         }
         atomic(&scene, &bytes, true)?;
+        if !doc.scene.same_content(&f.saved) {
+            // The edits of a room can be new and saved within one frame.
+            self.export.outdate(&mut f.view.export);
+        }
         f.original = Some(digest(&bytes));
         f.assets = doc.assets;
         f.saved = doc.scene;
@@ -515,6 +519,10 @@ impl EditorSession {
         let folder = readable(path)?;
         match self.files.view.screen {
             Screen::Editor if same_folder(&folder, &self.files.folder) => return Ok(()),
+            // Its window is in front, so the person cannot have meant to end it.
+            Screen::Editor if self.export.exporting() => {
+                return Err(crate::export::RUNNING);
+            }
             Screen::Editor => self.transition(Command::Center)?,
             Screen::Welcome => self.transition(Command::Continue)?,
             // The open question leads to this project now, even if it was about closing.

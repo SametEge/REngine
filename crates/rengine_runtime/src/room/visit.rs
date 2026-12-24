@@ -148,6 +148,9 @@ impl EditorSession {
         if self.play.is_some() || self.studio.active() {
             return Err(BUSY.into());
         }
+        if self.export.exporting() {
+            return Err(RUNNING.into());
+        }
         if !self.room.shelf.ready() {
             return Err(NO_FOLDER.into());
         }
@@ -422,6 +425,7 @@ impl EditorSession {
             || visit.seat.phase() != Phase::Live
             || self.play.is_some()
             || self.studio.active()
+            || self.export.exporting()
             || screen == Screen::Confirm
         {
             return;
@@ -645,9 +649,8 @@ impl EditorSession {
             {
                 let _ = write(&mut self.project, &resolved.changes);
             }
-            if let Some(camera) = self.studio.keep_proposal(&self.project) {
-                self.camera = camera;
-                self.prune_models();
+            if !self.studio.keep_proposal(&self.project) {
+                self.outdate_proposal();
             }
         } else if visit.folder.as_ref() == Some(&self.files.folder) {
             self.room.stay_outside(visit.id, visit.base.take());

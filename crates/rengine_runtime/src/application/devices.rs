@@ -83,6 +83,7 @@ impl Desktop {
                     .opened(number, screen.active(), Instant::now())
                 {
                     self.watch.asked = false;
+                    self.session.proposal_hidden();
                     let (previous, attached) = frame.attach(window, *screen);
                     // The window may be in the background, where nothing else draws.
                     window.request_redraw();
@@ -103,6 +104,7 @@ impl Desktop {
     pub(super) fn lose_device(&mut self, events: &ActiveEventLoop, fault: &Fault) {
         self.capture.release();
         self.session.camera.fly = false;
+        self.session.proposal_hidden();
         let rest = match &mut self.state {
             WindowState::Active { frame, .. } => frame.detach(),
             WindowState::Suspended => None,

@@ -30,7 +30,7 @@ use rengine_ui::{
 };
 use uuid::Uuid;
 
-use crate::EditorSession;
+use crate::{EditorSession, export::RUNNING};
 
 mod files;
 mod keeper;
@@ -238,6 +238,12 @@ impl Room {
     /// Undo and redo of this person in the room.
     pub fn history(&self) -> Option<[bool; 2]> {
         self.entered().map(|visit| visit.seat.past().available())
+    }
+
+    /// An edit still waits for the choice between two versions of the same object.
+    pub fn asks(&self, edit: Uuid) -> bool {
+        self.entered()
+            .is_some_and(|visit| visit.refused.iter().any(|(open, _)| open.id == edit))
     }
 
     /// Revision from which work continues that started at `base`. Edits of others in the

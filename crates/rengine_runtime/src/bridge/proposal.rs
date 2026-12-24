@@ -70,6 +70,7 @@ impl EditorSession {
     /// Translate wishes into an edit. A large scene takes a while, so that the thread of the
     /// program does it with a copy of the project.
     pub(super) fn plan_changes(&self, agent: Agent, changes: Changes) -> Result<Next, Refusal> {
+        self.may_edit()?;
         self.free_for(agent)?;
         let project = self.project.clone();
         let staged: BTreeMap<_, _> = self
@@ -117,6 +118,13 @@ impl EditorSession {
     /// The last change of the program can be taken back while nothing newer exists. That is a
     /// change of the scene as well, so that the person decides about it, too.
     pub(super) fn propose_undo(&mut self, agent: Agent) -> Result<Next, Refusal> {
+        if self.room.shared() {
+            // Everyone in a room has a history of their own, and it belongs to the person.
+            return Err(Refusal::Busy(
+                "the project is open in a shared room. Only the user can undo there, with Ctrl+Z."
+                    .into(),
+            ));
+        }
         let changes = &self.bridge.changes;
         if !changes.iter().any(|change| change.agent == agent) {
             return Err(Refusal::NothingToUndo);
@@ -142,6 +150,7 @@ impl EditorSession {
         lines: Vec<String>,
         undo: bool,
     ) -> Result<Preview, Refusal> {
+        self.may_edit()?;
         self.free_for(agent)?;
         let heading = match lines.len() {
             _ if undo => "Take back the last change".to_owned(),
@@ -161,6 +170,9 @@ impl EditorSession {
             undo,
             shown: None,
         });
+        // This happens between two frames. The next one brings the edits of others in a room
+        // first, and they must not look like a part of the proposal.
+        self.show_proposal();
         self.message = None;
         self.call_person();
         Ok(Preview {
@@ -178,7 +190,13 @@ impl EditorSession {
         } else {
             let mut decided = self.bridge.decided.iter();
             let known = decided.find(|d| (d.id, d.agent) == (id, agent));
-            known.ok_or(Refusal::NoPreview)?.state
+            let known = known.ok_or(Refusal::NoPreview)?;
+            // The person still has to choose between two versions of the same object.
+            if self.room.asks(id) {
+                State::Waiting
+            } else {
+                known.state
+            }
         };
         Ok(Next::Answer(Answer::Decision(Decision {
             preview: id,
@@ -205,6 +223,42 @@ impl EditorSession {
             self.take_preview();
         }
         self.settle_proposal(State::Dismissed);
+    }
+
+    /// Others changed the same objects in a room, so the visible preview is over. Only the end
+    /// of a proposal of the assistant belongs into its conversation.
+    pub(crate) fn outdate_proposal(&mut self) {
+        let shown = self.preview_batch();
+        let own = self.bridge.proposal.as_ref();
+        if let Some(agent) = own.filter(|p| shown == Some(p.id)).map(|p| p.agent) {
+            self.drop_proposal();
+            self.log(agent, What::Discarded, 0, false);
+            let text = format!("{} · {}", agent.label(), crate::studio::GONE);
+            self.message = Some(Notice::error(text));
+            self.show_programs();
+        } else if let Some(camera) = self.studio.drop_proposal() {
+            self.camera = camera;
+            self.prune_models();
+        }
+    }
+
+    /// The person chose this edit after a conflict in a room. If a program proposed it, it is
+    /// part of the scene after all.
+    pub(crate) fn insisted(&mut self, edit: Uuid) {
+        let mut decided = self.bridge.decided.iter_mut();
+        let Some(decided) = decided.find(|decided| decided.id == edit) else {
+            return;
+        };
+        decided.state = State::Applied;
+        let agent = decided.agent;
+        let mut events = self.files.view.connect.recent.iter_mut();
+        let refused = |event: &&mut rengine_ui::connect::Event| {
+            (event.agent, event.what, event.refused) == (agent, What::Applied, true)
+        };
+        if let Some(event) = events.find(refused) {
+            event.refused = false;
+        }
+        self.join_staged();
     }
 
     /// The preview is over. Its program can ask how it ended.
@@ -236,6 +290,13 @@ impl EditorSession {
         }
     }
 
+    /// The window shows nothing for a while, so a look at the preview starts again.
+    pub(crate) fn proposal_hidden(&mut self) {
+        if let Some(proposal) = &mut self.bridge.proposal {
+            proposal.shown = None;
+        }
+    }
+
     fn tell(&mut self, agent: Agent, text: &str) {
         self.message = Some(Notice::info(format!("{} · {text}", agent.label())));
     }
@@ -258,6 +319,11 @@ impl EditorSession {
                         agent,
                         "This preview has just arrived. Look at it, then choose Apply again.",
                     );
+                    return true;
+                }
+                // The rules of a room are the same as for the assistant. The preview stays.
+                if let Some(why) = self.proposal_blocked() {
+                    self.message = Some(Notice::error(why));
                     return true;
                 }
                 self.approve(agent);
@@ -285,12 +351,14 @@ impl EditorSession {
             .unwrap_or_default();
         let what = if undo { What::Undone } else { What::Applied };
         let before = self.project.revision();
+        let id = batch.batch_id;
         if let Err(error) = self.apply_external(batch, selected, undo) {
             self.settle_proposal(State::Dismissed);
             self.log(agent, what, lines.len(), true);
             self.prune_models();
             let text = format!("{} · {error}", agent.label());
-            self.message = Some(Notice::error(text));
+            // In a room the person may still choose, and the card there says more.
+            self.message = (!self.room.asks(id)).then(|| Notice::error(text));
             return;
         }
         self.settle_proposal(State::Applied);

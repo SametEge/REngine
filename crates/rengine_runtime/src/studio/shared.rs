@@ -6,6 +6,10 @@ use uuid::Uuid;
 use super::{Pending, Studio};
 use crate::{history::check_edits, interaction::Camera};
 
+/// Why a proposal ends without a decision.
+pub(crate) const GONE: &str =
+    "Others changed the same objects, so this proposal no longer fits. Ask again.";
+
 impl Studio {
     /// Identity and result of the visible proposal.
     pub(crate) fn proposal(&self) -> Option<(Uuid, &ProjectSnapshot)> {
@@ -26,19 +30,19 @@ impl Studio {
     }
 
     /// Continue with the visible proposal in a project that no longer belongs to a room.
-    /// Returns the camera from before it when it does not fit there.
-    pub(crate) fn keep_proposal(&mut self, project: &ProjectSnapshot) -> Option<Camera> {
+    /// Returns whether it fits there.
+    pub(crate) fn keep_proposal(&mut self, project: &ProjectSnapshot) -> bool {
         let Some(Pending::Apply(preview)) = &mut self.pending else {
-            return None;
+            return true;
         };
         preview.batch.base_revision = project.revision();
         let mut next = project.clone();
         let fits = check_edits(project, &preview.batch.ops).is_ok();
         if fits && next.apply(&preview.batch).is_ok() {
             preview.project = next;
-            return None;
+            return true;
         }
-        self.drop_proposal()
+        false
     }
 
     /// Give up a proposal that no longer fits. Returns the camera from before it.
@@ -49,8 +53,6 @@ impl Studio {
         let Some(Pending::Apply(preview)) = self.pending.take() else {
             return None;
         };
-        const GONE: &str =
-            "Others changed the same objects, so this proposal no longer fits. Ask again.";
         self.view.review = None;
         self.view.message = GONE.into();
         self.view.error = true;

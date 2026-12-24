@@ -43,6 +43,7 @@ fn load(folder: &Path, name: &str) -> Result<Decoded, Refusal> {
 
 impl EditorSession {
     pub(super) fn read_incoming(&self, name: String) -> Result<Next, Refusal> {
+        self.may_edit()?;
         self.room_for_file()?;
         let folder = self.files.folder.clone();
         Ok(Next::Work(Box::new(move |_| match load(&folder, &name) {
@@ -63,6 +64,7 @@ impl EditorSession {
 
     /// Keep a decoded file for the next preview.
     pub(super) fn stage_file(&mut self, agent: Agent, loaded: Loaded) -> Result<Next, Refusal> {
+        self.may_edit()?;
         let Loaded { name, file } = loaded;
         let size = file.model.as_ref().map(|model| model.size());
         let triangles = file.model.as_ref().map(|model| model.triangles());

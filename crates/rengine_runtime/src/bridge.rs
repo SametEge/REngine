@@ -580,6 +580,17 @@ impl EditorSession {
         Ok(Next::Answer(Answer::Scene(Box::new(found))))
     }
 
+    /// A change needs the permission of a shared room as well.
+    fn may_edit(&self) -> Result<(), Refusal> {
+        if self.room.view_only() {
+            return Err(Refusal::Busy(
+                "the user can only look around in this shared room. Its owner has to allow editing first."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// The editor can take a preview of this program right now.
     fn free_for(&self, agent: Agent) -> Result<(), Refusal> {
         let busy = |text: &str| Err(Refusal::Busy(text.into()));

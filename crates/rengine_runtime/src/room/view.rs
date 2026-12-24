@@ -139,6 +139,7 @@ impl EditorSession {
                 Phase::Live if !visit.entered && (self.play.is_some() || self.studio.active()) => {
                     Some(BUSY.into())
                 }
+                Phase::Live if !visit.entered && self.export.exporting() => Some(RUNNING.into()),
                 _ => None,
             };
             view.name.clone_from(&seat.ticket().title);

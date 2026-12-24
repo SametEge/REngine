@@ -1189,39 +1189,73 @@ fn lights_and_cameras_never_catch_drops_or_hide_what_is_behind_them() -> Test {
 #[test]
 fn every_message_of_the_editor_runtime_has_a_turkish_text() {
     let mut count = 0;
+    let mut missing = vec![];
+    // The texts of the bridge have a test of their own, because programs only read English.
     for source in [
         include_str!("../application.rs"),
+        include_str!("../application/devices.rs"),
         include_str!("../graphics.rs"),
+        include_str!("../graphics/screen.rs"),
+        include_str!("../graphics/start.rs"),
+        include_str!("../graphics/store.rs"),
         include_str!("../frame.rs"),
         include_str!("cargo.rs"),
         include_str!("../export.rs"),
+        include_str!("../history.rs"),
+        include_str!("../interaction.rs"),
         include_str!("../library.rs"),
         include_str!("../projects.rs"),
+        include_str!("../room.rs"),
+        include_str!("../room/files.rs"),
+        include_str!("../room/keeper.rs"),
+        include_str!("../room/saved.rs"),
+        include_str!("../room/scene.rs"),
+        include_str!("../room/sync.rs"),
+        include_str!("../room/view.rs"),
+        include_str!("../room/visit.rs"),
         include_str!("../session.rs"),
         include_str!("../skills.rs"),
+        include_str!("../starter.rs"),
         include_str!("../startup.rs"),
+        include_str!("../studio.rs"),
+        include_str!("../studio/accounts.rs"),
         include_str!("../studio/advice.rs"),
+        include_str!("../studio/character.rs"),
+        include_str!("../studio/chat.rs"),
+        include_str!("../studio/context.rs"),
         include_str!("../studio/external.rs"),
+        include_str!("../studio/preferences.rs"),
+        include_str!("../studio/settings.rs"),
+        include_str!("../studio/shared.rs"),
     ] {
         let code = source
             .split("#[cfg(test)]\nmod tests")
             .next()
             .unwrap_or(source);
+        let mut chosen = false;
         for line in code.lines().map(str::trim).filter(|l| !l.starts_with("//")) {
+            // Some older texts choose between two languages in the code itself.
+            if line.ends_with("turkish {") || line.ends_with("turkish) => {") {
+                chosen = true;
+            } else if line.starts_with('}') && line != "} else {" {
+                chosen = false;
+            }
             for text in line.split('"').skip(1).step_by(2) {
                 let sentence = text.starts_with(char::is_uppercase)
                     && text.contains(' ')
                     && text.ends_with('.');
-                if sentence {
-                    let turkish = rengine_ui::localize(text, true);
-                    assert_ne!(turkish, text, "no translation");
+                if sentence && !chosen {
+                    if rengine_ui::localize(text, true) == text {
+                        missing.push(text);
+                    }
                     assert_eq!(rengine_ui::localize(text, false), text);
                     count += 1;
                 }
             }
         }
     }
-    assert!(count > 45, "only {count} messages found");
+    assert!(missing.is_empty(), "no translation: {missing:#?}");
+    assert!(count > 120, "only {count} messages found");
     use rengine_core::SceneError as E;
     for error in [
         E::MissingResource,

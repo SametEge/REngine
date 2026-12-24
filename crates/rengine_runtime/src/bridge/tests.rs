@@ -69,6 +69,49 @@ pub(crate) fn look(e: &mut EditorSession, time: Duration) {
     e.bridge.look = time;
 }
 
+/// Connect a program to the open project of another test. Nothing listens there, because the
+/// test asks with [`ask`].
+pub(crate) fn trust(e: &mut EditorSession, agent: Agent) {
+    e.follow_project();
+    let project = e.files.id;
+    e.bridge.permit(move |access| {
+        access.enabled = true;
+        access.allow(agent, project, Permissions::reviewed());
+    });
+    look(e, Duration::ZERO);
+}
+
+/// A program opens its project from the project center.
+pub(crate) fn open(e: &mut EditorSession, agent: Agent, project: Uuid) -> Test<Reply> {
+    let (reply, answer) = mpsc::channel();
+    e.open_for(agent, project, &reply, &mut Panels::default());
+    match answer.try_recv()? {
+        Step::Answer(reply) => Ok(reply),
+        _ => Err("no answer".into()),
+    }
+}
+
+/// One tool call from its question to its answer, between two frames of the editor.
+pub(crate) fn ask(
+    e: &mut EditorSession,
+    agent: Agent,
+    tool: &str,
+    arguments: Value,
+) -> Test<Result<Answer, Refusal>> {
+    let project = e.files.id;
+    let mut next = e.call(agent, project, Call::parse(tool, Some(arguments))?);
+    loop {
+        next = match next {
+            Ok(Next::Work(work)) => {
+                let done = work(&|| false);
+                e.finish(agent, project, done)
+            }
+            Ok(Next::Answer(answer)) => return Ok(Ok(answer)),
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+    }
+}
+
 impl Desk {
     /// A new person with a first project. No program is allowed yet.
     pub(crate) fn new() -> Test<Self> {
@@ -1108,26 +1151,96 @@ fn a_game_belongs_to_whoever_started_it() -> Test {
     Ok(())
 }
 
+/// The window and a program show the same list, whoever the game is for.
+#[test]
+fn a_program_reads_the_export_check_of_the_window() -> Test {
+    use Agent::Codex;
+    use rengine_export::{Progress, Settings, Target};
+    let mut desk = Desk::new()?;
+    desk.allow(Codex, Permissions::reviewed())?;
+    let player = desk.home.path().join("no player.exe");
+    desk.e.export.program = Some(player.clone());
+    let check = |desk: &mut Desk, target: &str| -> Test<Export> {
+        match desk.call(Codex, "check_export", json!({"target": target}))?? {
+            Answer::Export(export) => Ok(export),
+            other => Err(format!("no check: {other:?}").into()),
+        }
+    };
+    let texts = |export: &Export| -> Vec<String> {
+        export
+            .issues
+            .iter()
+            .map(|issue| issue.text.clone())
+            .collect()
+    };
+    let words = |report: &rengine_export::Report| -> Vec<String> {
+        report.issues.iter().map(ToString::to_string).collect()
+    };
+    desk.e
+        .export_command(rengine_ui::export::Command::Check(false));
+    let end = Instant::now() + PATIENCE;
+    while desk.e.files.view.export.report.is_none() && Instant::now() < end {
+        desk.e.poll_export(&mut desk.panels);
+        thread::sleep(TICK);
+    }
+    let friend = check(&mut desk, "friend")?;
+    let shown = desk.e.files.view.export.report.clone().ok_or("no report")?;
+    assert_eq!(texts(&friend), words(&shown));
+    assert!(friend.blocked && shown.blocked());
+
+    // The numbers for the stores are those of the latest export.
+    let known = Settings {
+        steam_app: "4801234".into(),
+        steam_depot: "4801235".into(),
+        ..Settings::default()
+    };
+    let store = |export: &Export| {
+        let mut issues = export.issues.iter().filter(|issue| issue.area == "store");
+        issues.any(|issue| issue.level == Level::Blocker)
+    };
+    assert!(store(&check(&mut desk, "steam")?));
+    desk.e
+        .export_command(rengine_ui::export::Command::Close(known.clone()));
+    for (name, target) in [("steam", Target::Steam), ("epic", Target::Epic)] {
+        let export = check(&mut desk, name)?;
+        let settings = Settings {
+            target,
+            ..known.clone()
+        };
+        let folder = desk.folder();
+        let report = rengine_export::check(&folder, &player, &settings, &Progress::default());
+        let report = report.map_err(|_| "the check stopped")?;
+        assert_eq!(texts(&export), words(&report));
+        assert!(!store(&export), "{export:?}");
+        assert!(!texts(&export).concat().contains("480123"));
+    }
+    Ok(())
+}
+
 #[test]
 fn the_export_check_reads_the_saved_project() -> Test {
     use Agent::Codex;
     let mut desk = Desk::new()?;
     desk.allow(Codex, Permissions::reviewed())?;
+    // Tests have no player program beside them. Everything else is in order.
+    desk.e.export.program = Some(desk.home.path().join("no player.exe"));
     let check = |desk: &mut Desk| -> Test<Export> {
-        match desk.call(Codex, "check_export", json!({"target": "steam"}))?? {
+        match desk.call(Codex, "check_export", json!({"target": "friend"}))?? {
             Answer::Export(export) => Ok(export),
             other => Err(format!("no check: {other:?}").into()),
         }
     };
     let good = check(&mut desk)?;
-    assert!(!good.blocked && !good.unsaved, "{good:?}");
+    assert!(!good.unsaved, "{good:?}");
     let areas = |export: &Export, level| {
         let of = export.issues.iter().filter(|issue| issue.level == level);
         of.map(|issue| issue.area.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(areas(&good, Level::Passed), ["start_scene", "play"]);
-    // It never claims to be the complete check of the export window.
-    assert_eq!(areas(&good, Level::Warning), ["export"]);
+    assert_eq!(areas(&good, Level::Blocker), ["program"]);
+    assert_eq!(
+        areas(&good, Level::Passed),
+        ["start_scene", "assets", "links", "play", "secrets"]
+    );
 
     desk.incoming("Kristal.gltf", KRISTAL.as_bytes())?;
     let Answer::File(file) = desk.call(Codex, "import_file", json!({"file": "Kristal.gltf"}))??
@@ -1140,7 +1253,8 @@ fn the_export_check_reads_the_saved_project() -> Test {
     assert!(check(&mut desk)?.unsaved);
     desk.project(hub::Command::Save)?;
     let saved = check(&mut desk)?;
-    assert!(!saved.unsaved && !saved.blocked, "{saved:?}");
+    assert!(!saved.unsaved, "{saved:?}");
+    assert_eq!(areas(&saved, Level::Blocker), ["program"]);
     assert!(areas(&saved, Level::Passed).contains(&"assets".to_owned()));
 
     let source = desk.e.project.resources()[&file.id].source;
@@ -1151,9 +1265,35 @@ fn the_export_check_reads_the_saved_project() -> Test {
     assert!(changed.blocked && changed.issues[0].text.contains("“Kristal.gltf”"));
     fs::remove_file(&source)?;
     let missing = check(&mut desk)?;
-    assert_eq!(areas(&missing, Level::Blocker), ["assets"]);
+    assert_eq!(areas(&missing, Level::Blocker), ["assets", "program"]);
     fs::write(desk.folder().join("scene.json"), "{")?;
-    assert_eq!(areas(&check(&mut desk)?, Level::Blocker), ["project"]);
+    assert_eq!(
+        areas(&check(&mut desk)?, Level::Blocker),
+        ["project", "program"]
+    );
+    Ok(())
+}
+
+/// The window shows nothing while a graphics card is replaced, so a click there means nothing.
+#[test]
+fn a_new_graphics_card_shows_the_preview_before_it_can_be_applied() -> Test {
+    use Agent::Codex;
+    let mut desk = Desk::new()?;
+    desk.allow(Codex, Permissions::reviewed())?;
+    let preview = desk.preview(Codex, tower("Kule"))?;
+    desk.e.proposal_drawn();
+    desk.e.proposal_hidden();
+    desk.e.request(Wish::Accept);
+    assert!(
+        desk.message().contains("just arrived"),
+        "{}",
+        desk.message()
+    );
+    assert_eq!(desk.decision(Codex, preview.preview)?, State::Waiting);
+    assert!(!has(&desk.e, "Kule"));
+    desk.press(Wish::Accept);
+    assert_eq!(desk.decision(Codex, preview.preview)?, State::Applied);
+    assert!(has(&desk.e, "Kule"));
     Ok(())
 }
 

@@ -31,6 +31,7 @@ mod skill_tests;
 mod tests;
 pub(crate) use advice::Question;
 use character::Build;
+pub(crate) use shared::GONE;
 
 #[derive(Debug, Error)]
 enum Failure {

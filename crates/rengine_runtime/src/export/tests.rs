@@ -93,6 +93,17 @@ fn patient(progress: &Progress, released: &mpsc::Receiver<()>) {
     let _ = released.recv();
 }
 
+/// An export in the editor of any test. It ends when the answer is dropped.
+pub(crate) fn occupy(e: &mut EditorSession) -> mpsc::Sender<()> {
+    let (release, released) = mpsc::channel();
+    let view = &mut e.files.view.export;
+    e.export.run(view, false, move |_| {
+        let _ = released.recv();
+        Ended::Exported(Err(ExportError::Cancelled))
+    });
+    release
+}
+
 fn visible(report: &Report) -> Option<usize> {
     report.issues.iter().find_map(|issue| match issue {
         Issue::StartScene(_, count) => Some(*count),
@@ -159,6 +170,62 @@ fn results_of_older_files_do_not_survive_a_change_and_a_save() -> Test {
     desk.e.sync_files();
     desk.poll();
     assert!(!desk.e.files.view.dirty && desk.view().report.is_none());
+    Ok(())
+}
+
+/// The end of a room writes the copy of a guest without a frame in between.
+#[test]
+fn a_save_without_a_frame_ends_the_results_of_older_files() -> Test {
+    let mut desk = Desk::new(Template::Course)?;
+    desk.e.export_command(Command::Check(false));
+    desk.wait()?;
+    // The same content again changes nothing about the results.
+    desk.project(Project::Save)?;
+    assert!(desk.view().report.is_some());
+    let blocked = ExportError::Blocked(Report { issues: vec![] });
+    desk.e.files.view.export.outcome = Some(Err(Failure::Export(blocked)));
+    desk.e.action(Action::AddPickup)?;
+    desk.project(Project::Save)?;
+    assert!(desk.view().report.is_none() && desk.view().outcome.is_none());
+    // A check that is still running has read the older files as well.
+    let (release, released) = mpsc::channel::<()>();
+    desk.run(true, move |_| {
+        let _ = released.recv();
+        Ended::Checked(Ok(Report { issues: vec![] }))
+    });
+    desk.e.action(Action::AddPickup)?;
+    desk.project(Project::Save)?;
+    drop(release);
+    desk.wait()?;
+    assert!(desk.view().report.is_none() && desk.view().outcome.is_none());
+    desk.e.export_command(Command::Check(false));
+    desk.wait()?;
+    assert!(desk.view().report.is_some());
+    Ok(())
+}
+
+/// A later start of the program opens its project in the same window.
+#[test]
+fn a_project_from_outside_does_not_end_a_running_export() -> Test {
+    let mut desk = Desk::new(Template::Course)?;
+    let first = desk.e.files.folder.clone();
+    desk.project(Project::Center)?;
+    desk.create("Dört", Template::Empty)?;
+    let open = desk.e.files.folder.clone();
+    let release = occupy(&mut desk.e);
+    desk.e.open_outside(&open, &mut desk.panels);
+    assert!(desk.e.message.is_none() && desk.e.files.view.notice.is_none());
+    desk.e.open_outside(&first, &mut desk.panels);
+    assert_eq!(desk.e.files.folder, open);
+    let said = desk.e.message.take().ok_or("no message")?;
+    assert!(said.failed && said.text.ends_with(RUNNING), "{}", said.text);
+    let turkish = rengine_ui::localize(&said.text, true);
+    assert!(!turkish.contains("export"), "{turkish}");
+    assert!(desk.view().work.is_some_and(|work| !work.stopping));
+    drop(release);
+    desk.wait()?;
+    desk.e.open_outside(&first, &mut desk.panels);
+    assert_eq!(desk.e.files.folder, first);
     Ok(())
 }
 

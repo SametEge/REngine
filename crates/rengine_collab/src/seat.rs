@@ -365,6 +365,12 @@ impl Seat {
         self.revision = project.revision();
     }
 
+    /// Why the room would not take these changes right now. Nothing is sent.
+    pub fn refuses(&self, changes: &[Change]) -> Option<Blocked> {
+        self.blocked(changes)
+            .or_else(|| oversized(&Edit::new(changes.to_vec())))
+    }
+
     /// Why these changes cannot be made right now.
     fn blocked(&self, changes: &[Change]) -> Option<Blocked> {
         // Nothing local may reach the room before its own project arrived.

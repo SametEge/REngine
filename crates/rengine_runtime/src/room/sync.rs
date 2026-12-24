@@ -145,15 +145,18 @@ impl EditorSession {
 
     /// Explain why an edit is gone again.
     pub(super) fn blocked(&mut self, why: Blocked) {
-        let text = match why {
+        self.message = Some(Notice::error(self.obstacle(why)));
+    }
+
+    fn obstacle(&self, why: Blocked) -> String {
+        match why {
             Blocked::ReadOnly => VIEWER.into(),
             Blocked::Held { object, by } => self.busy_object(object, by),
             Blocked::Full => {
                 "Too many edits wait for the connection. Continue when the room is back.".into()
             }
             Blocked::TooLarge => "This edit is too large for the room.".into(),
-        };
-        self.message = Some(Notice::error(text));
+        }
     }
 
     fn busy_object(&self, object: EntityUid, by: Uuid) -> String {
@@ -480,6 +483,7 @@ impl EditorSession {
                 let entry = entry(me, visit.seat.past().next(false).unwrap_or_default());
                 visit.note(entry);
                 self.tidy_selection();
+                self.insisted(edit.id);
                 self.message = Some(Notice::info("Your version is in the project now."));
             }
             Ok(false) => {
@@ -561,7 +565,7 @@ impl EditorSession {
     }
 
     /// Show the others the own AI proposal, or that it is gone.
-    fn show_proposal(&mut self) {
+    pub(crate) fn show_proposal(&mut self) {
         let share = self.room.shelf.index.share_previews;
         let Some(visit) = self.room.entered_mut() else {
             return;
@@ -598,7 +602,7 @@ impl EditorSession {
         let Some(visit) = self.room.entered() else {
             return;
         };
-        let (Some(proposal), Some(_)) = (&visit.proposal, self.studio.proposal()) else {
+        let (Some(proposal), Some((id, _))) = (&visit.proposal, self.studio.proposal()) else {
             return;
         };
         let resolved = resolve(&self.project, &proposal.changes, Policy::Yield);
@@ -606,15 +610,14 @@ impl EditorSession {
         let fits = resolved.is_ok_and(|resolved| {
             !resolved.changes.is_empty() && write(&mut project, &resolved.changes).is_ok()
         });
-        if fits {
+        if fits && proposal.id == id {
             self.studio.renew_proposal(project);
-        } else if let Some(camera) = self.studio.drop_proposal() {
-            self.camera = camera;
-            self.prune_models();
+        } else {
+            self.outdate_proposal();
         }
     }
 
-    /// Objects of the own proposal that someone else moves right now.
+    /// Why the room would not take the own proposal right now.
     pub(crate) fn proposal_blocked(&self) -> Option<String> {
         let visit = self.room.entered()?;
         self.studio.proposal()?;
@@ -622,10 +625,8 @@ impl EditorSession {
             return Some(VIEWER.into());
         }
         let changes = &visit.proposal.as_ref()?.changes;
-        changes.iter().find_map(|change| match change {
-            Change::Object { id, .. } => Some(self.busy_object(*id, visit.seat.holder(*id)?)),
-            _ => None,
-        })
+        let why = visit.seat.refuses(changes)?;
+        Some(self.obstacle(why))
     }
 
     /// Apply an approved proposal. Only fields that nobody else changed since it was made
@@ -643,7 +644,8 @@ impl EditorSession {
             Ok(resolved) => write(&mut self.project, &resolved.changes),
             Err(refusal) => {
                 if let Refusal::Conflict(conflicts) = refusal {
-                    visit.refused.push_back((Edit::new(changes), conflicts));
+                    // Whoever proposed it can ask for the answer under the same identity.
+                    visit.refused.push_back((Edit { id, changes }, conflicts));
                 }
                 Err(SceneError::Conflict)
             }

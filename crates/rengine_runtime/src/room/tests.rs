@@ -19,7 +19,9 @@ use rengine_ui::{
 use tempfile::TempDir;
 
 use super::*;
-use crate::library::Target as Spot;
+use crate::{export::tests::occupy, library::Target as Spot};
+
+mod programs;
 
 type Check<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -1302,6 +1304,75 @@ fn a_running_game_is_not_interrupted_when_the_room_is_ready() -> Check {
     pair.agree()?;
     let rooms = &pair.b.room().rooms;
     assert!(rooms.len() == 1 && rooms[0].open && rooms[0].name == "Camp");
+    Ok(())
+}
+
+/// The room of someone else replaces the open project, which would end its export.
+#[test]
+fn a_running_export_is_not_interrupted_when_the_room_is_ready() -> Check {
+    let (mut pair, _) = Pair::apart()?;
+    pair.open()?;
+    let link = pair.invite(Role::Editor)?;
+    pair.b.create("Own")?;
+    let release = occupy(&mut pair.b.e);
+    pair.enter(&link);
+    assert_eq!(pair.b.notice(), RUNNING);
+    let mut panels = Panels::default();
+    let ended = |desk: &mut Desk, panels: &mut Panels| {
+        let end = Instant::now() + PATIENCE;
+        while desk.e.export.exporting() && Instant::now() < end {
+            desk.e.poll_export(panels);
+            thread::sleep(Duration::from_millis(2));
+        }
+        !desk.e.export.exporting()
+    };
+    drop(release);
+    assert!(ended(&mut pair.b, &mut panels));
+    // It can also begin while the room is on its way.
+    pair.enter(&link);
+    let release = occupy(&mut pair.b.e);
+    pair.until("Ada does not hear about the room", |_, b| {
+        b.room().trouble.as_deref() == Some(RUNNING)
+    })?;
+    assert!(pair.b.e.export.exporting() && pair.b.e.files.view.name() == "Own");
+    drop(release);
+    assert!(ended(&mut pair.b, &mut panels));
+    pair.together()?;
+    pair.agree()?;
+    assert_eq!(pair.b.e.files.view.name(), "Camp");
+    Ok(())
+}
+
+/// Until the room has it, work from outside is only in the file on this computer.
+#[test]
+fn an_export_waits_until_work_from_outside_is_in_the_room() -> Check {
+    use rengine_ui::export::{Command as Export, Failure};
+    let (mut pair, [cube, _]) = Pair::new(Role::Editor)?;
+    pair.b.act(Action::Color(cube, BLUE))?;
+    pair.agree()?;
+    let scene = pair.b.e.files.folder.join(SCENE);
+    let saved = fs::read(&scene)?;
+    let mut outside = pair.b.e.project.clone();
+    outside.edit(&[SceneOp::SetMaterial {
+        entity: cube,
+        color: GREEN,
+    }])?;
+    let changes = rengine_collab::change::diff(&pair.b.e.project, &outside);
+    pair.b.e.room.visit.as_mut().ok_or("no room")?.offline = changes;
+    pair.b.e.export_command(Export::Check(true));
+    let export = &mut pair.b.e.files.view.export;
+    let Some(Err(Failure::Editor(why))) = export.outcome.take() else {
+        return Err("the check has started".into());
+    };
+    assert!(why.contains("not in it yet") && export.work.is_none());
+    assert_eq!(fs::read(&scene)?, saved);
+    // The next frames bring it into the room.
+    pair.until("the work stays outside", |a, _| {
+        a.color(cube) == Some(GREEN)
+    })?;
+    pair.b.e.export_command(Export::Check(true));
+    assert!(pair.b.e.files.view.export.work.is_some());
+    assert_ne!(fs::read(&scene)?, saved);
     Ok(())
 }
 
