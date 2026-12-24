@@ -5,7 +5,6 @@ use std::{
 
 use glam::Vec3;
 use rengine_audio::ClipPool;
-use rengine_collab::CollabTransport;
 use rengine_core::{
     Components, EntityUid, OpBatch, ProjectSnapshot, SceneEntity, SceneError, SceneOp, Shape,
     Transform,
@@ -39,8 +38,6 @@ pub struct EditorSession {
     pub project: ProjectSnapshot,
     /// Local Play state. Absent while editing.
     pub play: Option<PlaySession>,
-    /// Optional asynchronous room adapter.
-    pub room: Option<Box<dyn CollabTransport>>,
     pub(super) library: crate::library::Library,
     pub(super) history: History,
     pub(super) studio: Studio,
@@ -54,6 +51,8 @@ pub struct EditorSession {
     pub(super) dragged: Option<(EntityUid, Transform)>,
     /// The visible preview comes from an offline chat instruction.
     pub(super) local_review: bool,
+    /// Shared editing of the open project.
+    pub(super) room: crate::room::Room,
     /// Owner of system dialogs.
     #[cfg(windows)]
     pub(super) window: Option<std::sync::Arc<winit::window::Window>>,
@@ -107,7 +106,6 @@ impl EditorSession {
         Ok(Self {
             project: initial.project,
             play: None,
-            room: None,
             library: Default::default(),
             history: History::default(),
             studio: Studio::default(),
@@ -118,6 +116,7 @@ impl EditorSession {
             menu_point: None,
             dragged: None,
             local_review: false,
+            room: Default::default(),
             #[cfg(windows)]
             window: None,
             files: Default::default(),
@@ -147,6 +146,9 @@ impl EditorSession {
         batch: &OpBatch,
         selection: Option<EntityUid>,
     ) -> Result<(), SceneError> {
+        if let Some(result) = self.apply_in_room(batch.batch_id, selection) {
+            return result;
+        }
         self.history
             .record(&mut self.project, self.selected, batch)?;
         self.selected = selection.filter(|id| self.project.entities().contains_key(id));
@@ -264,6 +266,12 @@ impl EditorSession {
                 self.selected = selection.filter(|id| self.project.entities().contains_key(id))
             }
             _ if self.play.is_some() => return Ok(()),
+            _ if self.room.view_only() && !crate::room::harmless(&action) => {
+                self.message = Some(Notice::error(crate::room::VIEWER));
+            }
+            Action::Undo | Action::Redo if self.room.shared() => {
+                self.step_in_room(action == Action::Redo);
+            }
             Action::Scene(command) => {
                 let prev = self.project.active_scene().to_owned();
                 self.commit(SceneOp::Scene { command })?;
@@ -307,7 +315,7 @@ impl EditorSession {
             }
             Action::Paste if self.clipboard.is_empty() => {}
             Action::Paste => {
-                if self.clipboard.iter().any(|(_,d)|matches!(d.shape,Shape::Mesh(key) if !self.project.resources().contains_key(&key)&& !self.studio.models.contains_key(&key)&& !self.files.view.missing.contains(&key))){
+                if self.clipboard.iter().any(|(_,d)|matches!(d.shape,Shape::Mesh(key) if !self.project.resources().contains_key(&key)&& !self.studio.models.contains_key(&key)&& !self.files.view.missing.contains(&key)&& !self.room.expects(key))){
                     return Err(SceneError::MissingResource.into());
                 }
                 self.paste()?;
@@ -827,8 +835,18 @@ impl EditorSession {
         Ok(())
     }
 
-    /// The whole selection in motion, exactly as the edit will be applied.
+    /// Everything in motion: the own selection, and objects that others move.
     fn poses(&self, preview: Option<(EntityUid, Transform)>) -> BTreeMap<EntityUid, Transform> {
+        let mut poses = self.room.poses(&self.project);
+        poses.extend(self.own_poses(preview));
+        poses
+    }
+
+    /// The whole selection in motion, exactly as the edit will be applied.
+    pub(super) fn own_poses(
+        &self,
+        preview: Option<(EntityUid, Transform)>,
+    ) -> BTreeMap<EntityUid, Transform> {
         preview
             .and_then(|(id, transform)| self.moved_family(id, transform).ok())
             .into_iter()
@@ -925,7 +943,12 @@ impl EditorSession {
                 }
                 out.push(draw);
             }
+            out.extend(self.ghosts().iter().map(|data| instance(data, false)));
         }
+        let missing = |id| {
+            let mut known = self.files.view.missing.iter();
+            known.any(|key| rengine_game::source(&self.project, *key) == id)
+        };
         for draw in out {
             if let Shape::Mesh(id) = draw.shape {
                 draw.shape = Shape::Mesh(rengine_game::source(self.visible_scene(), id));
@@ -937,7 +960,11 @@ impl EditorSession {
                 && !self.studio.models.contains_key(&id)
             {
                 draw.shape = Shape::Cube;
-                draw.color = [1., 0.18, 0.35];
+                draw.color = if self.room.expects(id) && !missing(id) {
+                    [0.42, 0.52, 0.7]
+                } else {
+                    [1., 0.18, 0.35]
+                };
             }
         }
     }

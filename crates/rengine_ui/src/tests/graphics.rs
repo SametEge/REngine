@@ -144,7 +144,7 @@ impl Harness {
         }
     }
 
-    fn sees(&self, text: &str) -> bool {
+    fn in_view(&self, text: &str) -> bool {
         self.visible.iter().any(|(label, _)| label.contains(text))
     }
 
@@ -301,7 +301,7 @@ fn a_level_applies_at_once_and_a_single_option_makes_it_custom() {
     app.reveal(
         "Draws 1232 × 693 instead of 1600 × 900 pixels (59%). Nothing changes the speed more.",
     );
-    assert!(!app.sees("Custom"));
+    assert!(!app.in_view("Custom"));
     app.pick_in("Shadows", "Off");
     let settings = app.applied().unwrap_or_default();
     assert_eq!(
@@ -489,7 +489,7 @@ fn a_failed_start_names_both_devices_and_can_be_tried_again() {
     app.home.graphics.busy = true;
     app.scroll(10_000.);
     app.reveal("Starting the graphics card…");
-    assert!(!app.sees("could not be started"));
+    assert!(!app.in_view("could not be started"));
     app.home.graphics.busy = false;
     app.home.graphics.settings.card = Some(id(0x8086, 1, "Removed card"));
     app.reveal("Removed card is not in this computer. NVIDIA GeForce RTX 5070 draws instead.");
@@ -520,14 +520,14 @@ fn a_new_card_asks_for_an_answer_inside_and_outside_the_settings() {
     app.home.graphics.trial = None;
     app.frame(vec![]);
     app.frame(vec![]);
-    assert!(!app.sees("Keep it"));
+    assert!(!app.in_view("Keep it"));
 }
 
 #[test]
 fn the_footer_resets_to_the_suggestion_and_never_saves_the_other_pages() {
     let mut app = opened(computer());
     app.press_label("Reset defaults");
-    assert!(!app.sees("User settings"));
+    assert!(!app.in_view("User settings"));
     app.press_label("Graphics settings");
     assert_eq!(app.command(), Some(Command::Reset));
     app.target("Changes apply at once");
@@ -603,7 +603,7 @@ fn a_skipped_interface_can_be_tried_again_even_if_no_card_lists_it() {
         Some(Command::Apply(settings)) if settings.api == Some(Api::Vulkan)
     ));
     app.scroll(-10_000.);
-    assert!(!app.sees(skipped));
+    assert!(!app.in_view(skipped));
     app.home.graphics.settings.card = Some(id(0x10de, 0x2f04, FAST));
     app.pick("The fastest card of this computer");
     assert_eq!(app.applied().unwrap_or_default().api, None);
@@ -803,7 +803,7 @@ fn numbers_in_the_viewport_are_optional_and_keep_clear_of_the_tools() {
     let mut app = Harness::default();
     app.home.graphics = computer();
     app.frame(vec![]);
-    assert!(!app.sees("FPS"));
+    assert!(!app.in_view("FPS"));
     app.home.graphics.settings.overlay = true;
     for width in [900., 1024., 1360., 1920.] {
         for playing in [false, true] {
@@ -838,10 +838,10 @@ fn numbers_in_the_viewport_are_optional_and_keep_clear_of_the_tools() {
         numbers.work = None;
     }
     app.frame(vec![]);
-    assert!(app.sees("Scene (GPU) —   VRAM —"));
+    assert!(app.in_view("Scene (GPU) —   VRAM —"));
     app.home.graphics.numbers = None;
     app.frame(vec![]);
-    assert!(app.sees("Measuring…"));
+    assert!(app.in_view("Measuring…"));
 }
 
 #[test]

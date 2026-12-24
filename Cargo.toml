@@ -24,10 +24,10 @@ rengine_ai = { path = "crates/rengine_ai" }
 rengine_collab = { path = "crates/rengine_collab" }
 rengine_runtime = { path = "crates/rengine_runtime" }
 rengine_skills = { path = "crates/rengine_skills" }
+rengine_server = { path = "crates/rengine_server" }
 
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded"] }
 bytemuck = { version = "1.25", features = ["derive"] }
-crossbeam-queue = "0.3"
 egui = "0.33.3"
 egui-wgpu = { version = "0.33.3", default-features = false }
 egui-winit = { version = "0.33.3", default-features = false, features = ["x11", "wayland", "clipboard"] }

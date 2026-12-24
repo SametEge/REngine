@@ -170,7 +170,8 @@ impl EditorSession {
             limit: view.preferences.limit(provider, model),
             reply: view.settings.project.reply,
             effort: view.desired().effort,
-            text_only: !view.settings.user.allow_tools
+            text_only: self.room.view_only()
+                || !view.settings.user.allow_tools
                 || provider::reasoning::text_only(provider, model),
             meshy: view.settings.user.meshy && view.meshy.is_some(),
             blender: view.settings.user.blender && view.blender.is_some(),

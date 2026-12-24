@@ -18,7 +18,8 @@ pub(crate) const PURPLE_FILL: Color32 = Color32::from_rgb(47, 42, 81);
 pub(crate) const TEXT: Color32 = Color32::from_rgb(236, 242, 255);
 pub(crate) const MID: Color32 = Color32::from_rgb(180, 193, 220);
 pub(crate) const DIM: Color32 = Color32::from_rgb(141, 159, 192);
-pub(crate) const RED: Color32 = Color32::from_rgb(255, 132, 150);
+/// Errors and removals.
+pub const RED: Color32 = Color32::from_rgb(255, 132, 150);
 pub(crate) const PANEL: Color32 = Color32::from_rgb(19, 26, 43);
 pub(crate) const HEADER: Color32 = Color32::from_rgb(14, 20, 35);
 pub(crate) const INSET: Color32 = Color32::from_rgb(11, 17, 31);
@@ -238,6 +239,7 @@ pub(crate) enum Icon {
     Redo,
     Spark,
     Users,
+    Eye,
     Search,
     Plus,
     Folder,
@@ -463,6 +465,20 @@ pub(crate) fn icon(p: &Painter, center: Pos2, size: f32, symbol: Icon, color: Co
             ]);
             path(&[(13., 3.), (15.5, 4.), (16., 7.), (14., 9.)]);
             path(&[(15., 12.), (18., 14.), (19., 17.)]);
+        }
+        Icon::Eye => {
+            path(&[
+                (1., 10.),
+                (5., 5.5),
+                (10., 4.),
+                (15., 5.5),
+                (19., 10.),
+                (15., 14.5),
+                (10., 16.),
+                (5., 14.5),
+                (1., 10.),
+            ]);
+            p.circle_filled(center, 2.8 * s, color);
         }
         Icon::Search => {
             p.circle_stroke(t(8., 8.), 5.7 * s, stroke);

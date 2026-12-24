@@ -1,6 +1,6 @@
 [package]
 name = "rengine_collab"
-description = "Shared project transport and participant presence"
+description = "Shared project protocol, reconciliation and room client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,11 +12,16 @@ workspace = true
 
 [dependencies]
 rengine_core.workspace = true
-crossbeam-queue.workspace = true
+base64 = "0.23"
+getrandom = "0.4"
 serde.workspace = true
+# Coordinates must survive a trip over the network bit by bit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = "0.11"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 uuid.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile = "3.27"

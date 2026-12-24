@@ -15,7 +15,7 @@ type Check = Result<(), Box<dyn Error>>;
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
 const TARGET: &str = "x86_64-pc-windows-msvc";
 /// Parts of the editor, and libraries that connect to a network or keep keys.
-const FORBIDDEN: [&str; 28] = [
+const FORBIDDEN: [&str; 32] = [
     "arboard",
     "h2",
     "hyper",
@@ -32,12 +32,16 @@ const FORBIDDEN: [&str; 28] = [
     "rengine_collab",
     "rengine_editor",
     "rengine_export",
+    "rengine_mcp",
     "rengine_physics",
     "rengine_runtime",
+    "rengine_server",
+    "rengine_skills",
     "rengine_ui",
     "reqwest",
     "rustls",
     "schannel",
+    "snow",
     "socket2",
     "tokio",
     "tungstenite",

@@ -246,7 +246,7 @@ fn follow_focus(mut raw: egui::RawInput, focused: bool) -> egui::RawInput {
 }
 
 /// Production event pass, separable from the native surface for input regressions.
-fn editor_pass(
+pub(super) fn editor_pass(
     session: &mut EditorSession,
     panels: &mut Panels,
     dt: Duration,
@@ -255,6 +255,8 @@ fn editor_pass(
     (raw, native): (egui::RawInput, Option<egui::Pos2>),
     instances: &mut Vec<Instance>,
 ) -> (egui::FullOutput, egui::Rect) {
+    session.poll_room(dt.as_secs_f32());
+    session.settle_panels(panels);
     session.poll_import();
     session.sync_files();
     session.poll_studio();
@@ -307,7 +309,7 @@ fn editor_pass(
                 project: session.visible_scene(),
                 selected: session.visible_selection(),
                 assistant: &session.studio.view,
-                history: session.history.available(),
+                history: (session.room.history()).unwrap_or(session.history.available()),
                 playing,
                 texture: texture_id,
                 grid: session.grid,
@@ -408,6 +410,7 @@ fn editor_pass(
             });
             let painter = ctx.layer_painter(layer).with_clip_rect(view);
             session.draw_markers(&painter, view, preview.or(released));
+            session.draw_room(&painter, view, panel.viewport.hover_pos());
         }
         if let Some(place) = panel.overlay {
             ctx.graphics_mut(|g| {
@@ -482,6 +485,9 @@ fn editor_pass(
         }
     });
     match delivery {
+        Some(Delivery::Import(..) | Delivery::Use(..)) if session.room.view_only() => {
+            session.message = Some(Notice::error(crate::room::VIEWER));
+        }
         Some(Delivery::Import(paths, target)) => {
             session.message = None;
             for path in paths {
@@ -510,6 +516,13 @@ fn editor_pass(
         session.project_command(command, panels);
         actions.clear();
         preview = None;
+    }
+    if let Some(command) = panels.take_room_command() {
+        session.room_command(command);
+        if session.settle_panels(panels) {
+            actions.clear();
+            preview = None;
+        }
     }
     if let Some(command) = panels.take_export_command() {
         session.export_command(command);
@@ -557,6 +570,7 @@ fn editor_pass(
         }
         session.message = Some(Notice::error(error.to_string()));
     }
+    session.sync_room(preview);
     session.extract(preview, instances);
     session.dragged = preview;
 

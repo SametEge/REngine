@@ -277,7 +277,9 @@ impl EditorSession {
 
     pub(super) fn approve_share(&mut self, share: Share) -> Result<()> {
         let s = &mut self.studio;
-        if share.base != self.project.revision()
+        if (self.room)
+            .rebased(share.base, self.project.revision())
+            .is_none()
             || share.selected != self.selected
             || s.view.active.as_ref() != Some(&share.target)
             || s.skills.plan(&share.prompt).ok().and_then(|p| p.0) != share.skill

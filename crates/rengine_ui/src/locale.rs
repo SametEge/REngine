@@ -35,6 +35,11 @@ pub(crate) fn high_contrast() -> bool {
     DISPLAY.get().high_contrast
 }
 
+/// For texts that a shared function writes in both languages.
+pub(crate) fn turkish() -> bool {
+    DISPLAY.get().turkish
+}
+
 pub(crate) fn tr<'a>(english: &'a str, turkish: &'a str) -> &'a str {
     if DISPLAY.get().turkish {
         turkish
@@ -272,7 +277,9 @@ pub(crate) fn status(text: &str) -> &str {
         "Use /compact or /autocompact [on|off|1-99%]. Commands run locally." => {
             "/compact veya /autocompact [on|off|1-99%] kullanın. Komutlar cihazda çalışır."
         }
-        _ => editor_status(text).unwrap_or(text),
+        _ => editor_status(text)
+            .or_else(|| room_status(text))
+            .unwrap_or(text),
     }
 }
 
@@ -628,6 +635,147 @@ fn editor_status(text: &str) -> Option<&'static str> {
     })
 }
 
+/// Shared editing (Phase 7): answers of a room, its connection, its links and its files.
+fn room_status(text: &str) -> Option<&'static str> {
+    Some(match text {
+        // Open, join and leave
+        "Enter the name that the others should see." => "Diğerlerinin göreceği bir ad girin.",
+        "This is not a valid address. Use a name or an IP address without spaces." => {
+            "Bu adres geçerli değil. Boşluk kullanmadan bir alan adı veya IP adresi yazın."
+        }
+        "Paste an invitation link first." => "Önce bir davet bağlantısı yapıştırın.",
+        "Open a project first." => "Önce bir proje açın.",
+        "Leave the open room first." => "Önce açık olan odadan ayrılın.",
+        "Wait until the room is connected." => "Önce oda bağlantısının kurulmasını bekleyin.",
+        "This is your own room. Open it from the list." => "Bu sizin odanız. Listeden açın.",
+        "This port is in use. Choose another port." => "Bu port kullanımda. Başka bir port seçin.",
+        "The port of this room was in use, so it has a new one. Old links and returning friends need a new invitation." => {
+            "Bu odanın portu kullanımdaydı, oda yeni bir port aldı. Eski bağlantılar ve geri dönen arkadaşlarınız için yeni davet gerekir."
+        }
+        "Could not start the connection to the room." => "Oda bağlantısı başlatılamadı.",
+        "Could not create a folder for the shared project." => {
+            "Ortak proje için klasör oluşturulamadı."
+        }
+        "Could not read the saved room. Ask the owner for a new invitation." => {
+            "Kayıtlı oda okunamadı. Oda sahibinden yeni bir davet isteyin."
+        }
+        "This room is not in the list anymore. Ask the owner for a new invitation." => {
+            "Bu oda artık listede yok. Oda sahibinden yeni bir davet isteyin."
+        }
+        "Could not store the room. Check the free space and permissions." => {
+            "Oda kaydedilemedi. Boş alanı ve yazma iznini kontrol edin."
+        }
+        "Could not delete all files of the room." => "Odanın bazı dosyaları silinemedi.",
+        "The files of this room are damaged or were made by a newer version." => {
+            "Bu odanın dosyaları bozuk veya daha yeni bir sürümle oluşturulmuş."
+        }
+        "This room is already open in another window." => "Bu oda başka bir pencerede zaten açık.",
+        "The files of this project are too large for a room." => {
+            "Bu projenin dosyaları bir oda için çok büyük."
+        }
+        "Could not create the keys of the room." => "Odanın anahtarları oluşturulamadı.",
+        "The room is open." => "Oda açıldı.",
+        "The room stopped unexpectedly." => "Oda beklenmedik biçimde durdu.",
+        "You are in the room." => "Odadasınız.",
+        // Invitation links
+        "This is not a room invitation. Copy the whole link again." => {
+            "Bu bir oda daveti değil. Bağlantının tamamını yeniden kopyalayın."
+        }
+        "The invitation is incomplete. Copy the whole link again." => {
+            "Davet eksik. Bağlantının tamamını yeniden kopyalayın."
+        }
+        "This invitation needs a newer version of REngine." => {
+            "Bu davet için REngine’in daha yeni bir sürümü gerekir."
+        }
+        "This invitation is too old. Ask for a new link." => {
+            "Bu davetin süresi doldu. Yeni bir bağlantı isteyin."
+        }
+        "This invitation was used already. Ask for a new link." => {
+            "Bu davet daha önce kullanıldı. Yeni bir bağlantı isteyin."
+        }
+        "The owner withdrew this invitation." => "Oda sahibi bu daveti geri çekti.",
+        "The room does not accept this invitation. Ask for a new link." => {
+            "Oda bu daveti kabul etmiyor. Yeni bir bağlantı isteyin."
+        }
+        // Connection
+        "The connection was closed." => "Bağlantı kapandı.",
+        "The room is closed. You return by yourself when its owner opens it again." => {
+            "Oda kapalı. Sahibi yeniden açınca kendiliğinden geri bağlanırsınız."
+        }
+        "The room uses another version of REngine. Everyone needs the same version." => {
+            "Oda REngine’in başka bir sürümünü kullanıyor. Herkesin aynı sürümü kullanması gerekir."
+        }
+        "This editor could not follow the room. Everyone needs the same version of REngine." => {
+            "Bu editör odayla eşleşemedi. Herkesin aynı REngine sürümünü kullanması gerekir."
+        }
+        "The room is busy. Try again in a moment." => "Oda meşgul. Birazdan yeniden deneyin.",
+        "The answer did not come from the invited room." => "Yanıt davet edilen odadan gelmedi.",
+        "The message is too large." => "İleti çok büyük.",
+        "The connection was too slow for this room." => "Bağlantınız bu oda için çok yavaştı.",
+        "The room is full." => "Oda dolu.",
+        "The owner removed you from this room." => "Oda sahibi sizi bu odadan çıkardı.",
+        "The owner closed the room. The project stays open on this computer." => {
+            "Oda sahibi odayı kapattı. Proje bu bilgisayarda açık kalır."
+        }
+        "You entered this room from another window." => "Bu odaya başka bir pencereden girdiniz.",
+        "The room did not accept the data of this editor." => {
+            "Oda bu editörün gönderdiği veriyi kabul etmedi."
+        }
+        // Editing together
+        "You can only look around in this room. Ask the owner for permission to edit." => {
+            "Bu odada yalnızca izleyebilirsiniz. Düzenlemek için oda sahibinden izin isteyin."
+        }
+        "You can only look around in this room now." => "Bu odada artık yalnızca izleyebilirsiniz.",
+        "The owner lets you edit now." => "Oda sahibi düzenlemenize izin verdi.",
+        "Someone is moving this object right now." => "Biri şu anda bu nesneyi taşıyor.",
+        "Too many edits wait for the connection. Continue when the room is back." => {
+            "Bağlantı bekleyen çok fazla düzenleme var. Oda geri gelince devam edin."
+        }
+        "This edit is too large for the room." => "Bu düzenleme oda için çok büyük.",
+        "The room does not accept more objects or files." => {
+            "Oda daha fazla nesne veya dosya kabul etmiyor."
+        }
+        "The room did not accept this edit." => "Oda bu düzenlemeyi kabul etmedi.",
+        "The room could not store this edit. The disk of its owner may be full." => {
+            "Oda bu düzenlemeyi kaydedemedi. Oda sahibinin diski dolu olabilir."
+        }
+        "Following stopped. Your AI request belongs to this scene." => {
+            "İzleme durdu. YZ isteğiniz bu sahneye ait."
+        }
+        "Your version is in the project now." => "Sizin sürümünüz projeye işlendi.",
+        "This edit no longer fits the project, so nothing changed." => {
+            "Bu düzenleme artık projeye uymuyor, hiçbir şey değişmedi."
+        }
+        "Others changed the same objects, so this proposal no longer fits. Ask again." => {
+            "Diğerleri aynı nesneleri değiştirdi, bu öneri artık uymuyor. Yeniden isteyin."
+        }
+        "Your changes from outside the room are not in it yet. Save again in a moment." => {
+            "Oda dışında yaptığınız değişiklikler henüz odaya eklenmedi. Birazdan yeniden kaydedin."
+        }
+        "Your changes from outside the room are part of it now." => {
+            "Oda dışında yaptığınız değişiklikler artık odada."
+        }
+        "Your changes from outside the room are too large for it. They stay in the project on this computer." => {
+            "Oda dışında yaptığınız değişiklikler oda için çok büyük. Bu bilgisayardaki projede kalırlar."
+        }
+        // Shared files
+        "The room has no space for a model. The others see a box instead." => {
+            "Odada bir model için yer yok. Diğerleri onun yerine bir kutu görür."
+        }
+        "Could not read a file of the room." => "Odanın bir dosyası okunamadı.",
+        "A file of the room cannot be used here." => "Odanın bir dosyası burada kullanılamıyor.",
+        "Could not store a shared file. Check the free space." => {
+            "Ortak bir dosya kaydedilemedi. Boş alanı kontrol edin."
+        }
+        "A shared file arrived damaged." => "Ortak bir dosya bozuk geldi.",
+        "A part of a shared file arrived out of order." => {
+            "Ortak bir dosyanın parçası sıra dışı geldi."
+        }
+        "The room no longer has a shared file." => "Ortak bir dosya artık odada yok.",
+        _ => return None,
+    })
+}
+
 pub(crate) fn meshy_balance(text: &str) -> Cow<'_, str> {
     if DISPLAY.get().turkish && text.starts_with("Meshy connected · ") {
         return text
@@ -705,6 +853,10 @@ pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
             return format!("{path} {turkish} · {}", status(reason)).into();
         }
     }
+    // Whole sentences first, so that "a model" is not taken for a name.
+    if let Some(known) = room_status(text) {
+        return known.into();
+    }
     for (before, after, turkish) in NAMED {
         if let Some(name) = text
             .strip_prefix(before)
@@ -714,8 +866,48 @@ pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
             return turkish.replacen("{}", name, 1).into();
         }
     }
+    for (between, after, both, nameless) in PAIRED {
+        if let Some((who, item)) = text
+            .strip_suffix(after)
+            .and_then(|s| s.split_once(between))
+            .filter(|(who, _)| !who.is_empty())
+        {
+            let who = if who == "Someone" { "Biri" } else { who };
+            let known = !item.is_empty() && item != "this object";
+            let mut parts = if known { both } else { nameless }.split("{}");
+            let mut line = parts.next().unwrap_or_default().to_owned();
+            for (name, part) in [who, item].into_iter().zip(parts) {
+                line.push_str(name);
+                line.push_str(part);
+            }
+            return line.into();
+        }
+    }
     status(text).into()
 }
+
+/// Messages of a room about a person and something they work on: text between both names and
+/// after them, translation, and translation for something without a name.
+const PAIRED: &[(&str, &str, &str, &str)] = &[
+    (
+        " is moving ",
+        " right now.",
+        "{} şu anda {} nesnesini taşıyor.",
+        "{} şu anda bu nesneyi taşıyor.",
+    ),
+    (
+        " changed ",
+        " after you, so nothing was undone.",
+        "{}, {} öğesini sizden sonra değiştirdi. Geri alınan bir şey yok.",
+        "{} bunu sizden sonra değiştirdi. Geri alınan bir şey yok.",
+    ),
+    (
+        " changed ",
+        " after you. That part stays.",
+        "{}, {} öğesini sizden sonra değiştirdi. O kısım korunuyor.",
+        "{} bunu sizden sonra değiştirdi. O kısım korunuyor.",
+    ),
+];
 
 /// Messages about one file, object or count: text before, text after, translation.
 const NAMED: &[(&str, &str, &str)] = &[
@@ -912,6 +1104,19 @@ const NAMED: &[(&str, &str, &str)] = &[
         "",
         " could not be read or written. Check the access rights and the free space.",
         "{} okunamadı veya yazılamadı. Erişim izinlerini ve boş alanı kontrol edin.",
+    ),
+    // Shared editing (Phase 7)
+    ("", " joined the room.", "{} odaya katıldı."),
+    ("", " left the room.", "{} odadan ayrıldı."),
+    (
+        "The room has no space for ",
+        ". The others see a box instead.",
+        "Odada {} için yer yok. Diğerleri onun yerine bir kutu görür.",
+    ),
+    (
+        "Your own changes stay in the project ",
+        ". The room opened as a new copy.",
+        "Kendi değişiklikleriniz {} projesinde kaldı. Oda yeni bir kopya olarak açıldı.",
     ),
 ];
 
@@ -1187,6 +1392,110 @@ mod tests {
             );
         });
         assert_eq!(review_detail(change), change);
+    }
+
+    #[test]
+    fn messages_of_a_room_keep_the_names_of_people_and_objects() {
+        for (english, turkish) in [
+            ("Deniz joined the room.", "Deniz odaya katıldı."),
+            ("Deniz {} left the room.", "Deniz {} odadan ayrıldı."),
+            (
+                "Deniz is moving Kulübe right now.",
+                "Deniz şu anda Kulübe nesnesini taşıyor.",
+            ),
+            (
+                "Deniz is moving this object right now.",
+                "Deniz şu anda bu nesneyi taşıyor.",
+            ),
+            (
+                "Someone is moving this object right now.",
+                "Biri şu anda bu nesneyi taşıyor.",
+            ),
+            (
+                "Deniz changed Kulübe {} after you, so nothing was undone.",
+                "Deniz, Kulübe {} öğesini sizden sonra değiştirdi. Geri alınan bir şey yok.",
+            ),
+            (
+                "Someone changed  after you. That part stays.",
+                "Biri bunu sizden sonra değiştirdi. O kısım korunuyor.",
+            ),
+            (
+                "The room has no space for Kristal. The others see a box instead.",
+                "Odada Kristal için yer yok. Diğerleri onun yerine bir kutu görür.",
+            ),
+            (
+                "The room has no space for a model. The others see a box instead.",
+                "Odada bir model için yer yok. Diğerleri onun yerine bir kutu görür.",
+            ),
+            (
+                "Your own changes stay in the project Köy. The room opened as a new copy.",
+                "Kendi değişiklikleriniz Köy projesinde kaldı. Oda yeni bir kopya olarak açıldı.",
+            ),
+        ] {
+            assert_eq!(localize(english, true), turkish);
+            assert_eq!(localize(english, false), english);
+        }
+    }
+
+    /// The runtime, the connection and the server write English. Nothing of it may reach a
+    /// Turkish screen without a translation.
+    #[test]
+    fn every_message_of_a_room_has_a_turkish_text() -> std::io::Result<()> {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let runtime = crates.join("rengine_runtime/src");
+        let mut files = vec![runtime.join("room.rs"), runtime.join("studio/shared.rs")];
+        let mut folders = vec![
+            runtime.join("room"),
+            crates.join("rengine_collab/src"),
+            crates.join("rengine_server/src"),
+        ];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder)? {
+                let path = entry?.path();
+                let list = if path.is_dir() {
+                    &mut folders
+                } else {
+                    &mut files
+                };
+                list.push(path);
+            }
+        }
+        let mut count = 0;
+        for file in files {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            // The server program has a text interface of its own.
+            if !name.ends_with(".rs") || ["tests.rs", "main.rs"].contains(&&*name) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file)?;
+            // Only the tests at the end, not a line that names a file with tests.
+            let code = text.split("\nmod tests {").next().unwrap_or_default();
+            let mut previous = "";
+            for line in code.lines().map(str::trim) {
+                let above = std::mem::replace(&mut previous, line);
+                // Outside the editor only errors carry text for people.
+                let error = line.starts_with("#[error(") || above == "#[error(";
+                if line.starts_with("//") || !file.starts_with(&runtime) && !error {
+                    continue;
+                }
+                for text in line.split('"').skip(1).step_by(2) {
+                    let start = text.starts_with(|c: char| c.is_uppercase() || c == '{');
+                    if !start || !text.contains(' ') || !text.ends_with('.') {
+                        continue;
+                    }
+                    // Any name can take the place of a placeholder.
+                    let mut message = String::new();
+                    for (i, part) in text.split(['{', '}']).enumerate() {
+                        message.push_str(if i % 2 == 0 { part } else { "Kristal" });
+                    }
+                    let turkish = localize(&message, true);
+                    assert_ne!(turkish, message, "no translation, {name}");
+                    count += 1;
+                }
+            }
+        }
+        assert!(count > 40, "only {count} messages found");
+        Ok(())
     }
 
     /// egui draws an empty box for a missing glyph, so check every character that the

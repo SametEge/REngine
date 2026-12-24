@@ -31,6 +31,10 @@ pub(crate) struct Camera {
     pub(crate) local: bool,
     pub(crate) snap: bool,
     pub(crate) view: View,
+    /// Nothing in the scene may be moved.
+    pub(crate) look_only: bool,
+    /// Objects that someone else moves right now.
+    pub(crate) taken: BTreeSet<EntityUid>,
     drag: Option<Drag>,
 }
 
@@ -217,6 +221,10 @@ impl Camera {
         }
     }
 
+    fn movable(&self, id: EntityUid) -> bool {
+        !self.look_only && !self.taken.contains(&id)
+    }
+
     pub(crate) fn update(
         &mut self,
         viewport: &Response,
@@ -254,6 +262,7 @@ impl Camera {
                 .entities()
                 .get(&id)
                 .filter(|e| !e.components.hidden && !e.components.locked)
+                .filter(|_| self.movable(id))
                 .map(|e| (id, e.transform))
         });
         if keyboard && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -307,7 +316,8 @@ impl Camera {
             if let Some((id, transform)) = target {
                 if viewport.double_clicked() {
                     result.actions.push(Action::Focus(id));
-                } else if started && !project.entities()[&id].components.locked {
+                } else if started && !project.entities()[&id].components.locked && self.movable(id)
+                {
                     self.drag = widget(transform).and_then(|gizmo| {
                         Drag::begin(id, transform, &gizmo, self.snap, (ray, pos), grip, surface)
                     });
@@ -339,7 +349,9 @@ impl Camera {
                 self.drag = None;
             }
         }
-        if let Some((_, transform)) = target
+        if let Some((id, transform)) = target
+            && !self.look_only
+            && !self.taken.contains(&id)
             && let Some(gizmo) = widget(transform)
         {
             let hover = viewport.hover_pos().and_then(|p| gizmo.hit(p));

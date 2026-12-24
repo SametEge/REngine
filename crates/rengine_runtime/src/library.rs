@@ -350,6 +350,7 @@ impl EditorSession {
                 !self.project.resources().values().any(|r| r.source == *key)
                     && !self.history.retains_source(*key)
                     && !self.bridge.holds(*key)
+                    && !self.room.references(*key)
             })
             .collect::<Vec<_>>();
         for key in unused {

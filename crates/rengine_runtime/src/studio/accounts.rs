@@ -901,7 +901,7 @@ impl EditorSession {
             checked: false,
             throttle: rate,
         };
-        if base != self.project.revision()
+        if (self.room).rebased(base, self.project.revision()).is_none()
             || selected != self.selected.filter(|_| hold.attachments.selection)
         {
             return Err(Failure::Stale);

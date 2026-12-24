@@ -24,6 +24,7 @@ mod context;
 mod external;
 mod preferences;
 pub(crate) mod settings;
+mod shared;
 #[cfg(test)]
 mod skill_tests;
 #[cfg(test)]
@@ -447,6 +448,17 @@ impl EditorSession {
             Request::Accept if s.job.is_none() => self.accept(),
             _ if s.active() => Err(Failure::Missing),
             Request::Accept => Err(Failure::Missing),
+            Request::Generate(_)
+            | Request::Refine
+            | Request::Retry
+            | Request::Download
+            | Request::Import(_)
+            | Request::Character(..)
+            | Request::Blender(..)
+                if self.room.view_only() =>
+            {
+                Err(Failure::Context(crate::room::VIEWER))
+            }
             Request::RevokeShare(p) => {
                 s.view.shared.retain(|slot| *slot != p);
                 Ok(())
@@ -612,7 +624,18 @@ impl EditorSession {
     }
 
     fn accept(&mut self) -> Result<()> {
+        if let Some(why) = self.proposal_blocked() {
+            self.studio.view.message = why;
+            self.studio.view.error = true;
+            return Ok(());
+        }
         let s = &mut self.studio;
+        // Nothing may cost credits or time that cannot end in the scene. The chat only talks.
+        if self.room.view_only()
+            && !matches!(s.pending, Some(Pending::Share(_) | Pending::Resume(..)))
+        {
+            return Err(Failure::Context(crate::room::VIEWER));
+        }
         if let Some(review) = s.view.review.take()
             && !review.preview
             && !matches!(s.pending, Some(Pending::Share(_) | Pending::Resume(..)))
@@ -660,9 +683,7 @@ impl EditorSession {
                 s.view.tracking = true;
             }
             Pending::Blender(shape, height, ratio, selected, base) => {
-                if revision != base {
-                    return Err(Failure::Stale);
-                }
+                self.room.rebased(base, revision).ok_or(Failure::Stale)?;
                 self.build_model(shape, height, ratio, selected)?;
             }
             Pending::Apply(preview) => {
@@ -788,13 +809,23 @@ impl EditorSession {
                 }
             }
             Reply::Proposed(base, selected, proposal) => {
-                if self.project.revision() != base {
-                    return Err(Failure::Stale);
+                let since = base;
+                let base = (self.room)
+                    .rebased(base, self.project.revision())
+                    .ok_or(Failure::Stale)?;
+                if self.room.view_only() {
+                    return Err(Failure::Context(crate::room::VIEWER));
                 }
                 s.check_proposal(&proposal)?;
                 match proposal {
                     Proposal::Character { prompt } => s.start_character(prompt, base)?,
-                    Proposal::Scene(batch) => self.stage(batch, None)?,
+                    Proposal::Scene(batch) if self.room.overtaken(since, &batch.ops) => {
+                        return Err(Failure::Stale);
+                    }
+                    Proposal::Scene(mut batch) => {
+                        batch.base_revision = base;
+                        self.stage(batch, None)?;
+                    }
                     Proposal::Meshy { prompt } => {
                         s.charge_review(Paid::Generate(prompt), Uuid::new_v4())?
                     }
@@ -819,7 +850,7 @@ impl EditorSession {
     }
 
     fn stage_asset(&mut self, base: u64, asset: Imported) -> Result<()> {
-        if self.project.revision() != base {
+        let Some(base) = self.room.rebased(base, self.project.revision()) else {
             // A completed download may have used quota. Keep the private bytes
             // available while the author decides whether to make a new preview.
             self.studio.review(
@@ -829,7 +860,7 @@ impl EditorSession {
                 "Preview copy",
             );
             return Ok(());
-        }
+        };
         self.prune_models();
         let decoded = |model: &Model| {
             size_of_val(model.vertices())
@@ -938,6 +969,7 @@ impl EditorSession {
         s.models.retain(|id, _| {
             self.library.sources.contains_key(id)
                 || self.history.references(*id)
+                || self.room.references(*id)
                 || self
                     .project
                     .all_objects()

@@ -14,6 +14,7 @@ workspace = true
 zeroize = "1"
 rengine_ai.workspace = true
 rengine_assets.workspace = true
+rengine_collab.workspace = true
 rengine_core.workspace = true
 rengine_export.workspace = true
 rengine_skills.workspace = true

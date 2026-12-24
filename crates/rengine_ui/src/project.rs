@@ -255,7 +255,12 @@ pub(crate) fn show(
         name.to_owned()
     };
     let response = click(ui, scenes, "scene_menu");
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, !model.read_only(), &title));
+    // People who only look around still choose the scene they see.
+    let watching = model.read_only()
+        && !model.playing
+        && model.assistant.review.as_ref().is_none_or(|r| !r.preview);
+    let enabled = !model.read_only() || watching;
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, &title));
     p.rect(
         scenes,
         6,
@@ -286,7 +291,7 @@ pub(crate) fn show(
         "Open or create scenes and choose the first one (★)",
         "Sahne aç, oluştur veya başlangıç sahnesini (★) seç",
     ));
-    if !model.read_only() {
+    if enabled {
         Popup::menu(&response).show(|ui| {
             use rengine_core::SceneCommand as C;
             ui.set_width(218.);
@@ -304,6 +309,9 @@ pub(crate) fn show(
                     }
                 }
             });
+            if watching {
+                return;
+            }
             if ui
                 .add_enabled(
                     name != model.project.startup_scene(),

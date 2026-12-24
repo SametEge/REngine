@@ -8,6 +8,7 @@ use crate::{Action, PanelModel, PanelOutput, Panels};
 mod connect;
 mod export;
 mod graphics;
+mod room;
 
 #[test]
 fn kanat_icon_is_transparent_and_theme_text_is_legible() -> Result<(), &'static str> {
@@ -50,6 +51,10 @@ struct Harness {
     lines: Vec<(String, Rect)>,
     size: Option<egui::Vec2>,
     assistant: crate::AssistantView,
+    /// Texts that went to the clipboard, oldest first.
+    copied: Vec<String>,
+    /// Cards above the scene in the last pass, and the part of the screen that shows them.
+    cards: Vec<(Rect, Rect)>,
 }
 
 impl Harness {
@@ -91,9 +96,19 @@ impl Harness {
         );
         self.visible.clear();
         self.lines.clear();
-        self.labels = self
-            .ctx
-            .end_pass()
+        let pass = self.ctx.end_pass();
+        for command in pass.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                self.copied.push(text);
+            }
+        }
+        let card = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Rect(r) if r.corner_radius == 9.into() => Some((r.rect, s.clip_rect)),
+            _ => None,
+        };
+        self.cards = pass.shapes.iter().filter_map(card).collect();
+        self.cards.retain(|(r, _)| r.top() > 54.);
+        self.labels = pass
             .shapes
             .into_iter()
             .filter_map(|s| {

@@ -129,6 +129,8 @@ pub struct View {
     pub skills: crate::skills::View,
     /// External AI programs.
     pub connect: crate::connect::View,
+    /// Shared editing.
+    pub room: crate::room::View,
 }
 impl View {
     /// Normalized title including the original in-memory example.
@@ -231,6 +233,7 @@ impl Panels {
         self.ai = Default::default();
         self.export = Default::default();
         self.skills = Default::default();
+        self.room.reset();
     }
 
     /// Lead to the place where a project is opened or created.
@@ -458,35 +461,51 @@ impl Panels {
                     card().show(ui, |ui| {
                         ui.set_width(width - 34.);
                         ui.spacing_mut().item_spacing.y = 12.;
-                        ui.label(
-                            RichText::new(tr(
-                                "Save your changes?",
-                                "Değişiklikleri kaydedelim mi?",
-                            ))
-                            .heading()
-                            .size(23.),
-                        );
-                        ui.label(
-                            tr(
-                                "{} has unsaved changes.",
-                                "{} projesinde kaydedilmemiş değişiklikler var.",
-                            )
-                            .replacen("{}", home.name(), 1),
-                        );
-                        ui.weak(tr(
-                            "If you leave without saving, you lose every edit since the last save.",
-                            "Kaydetmeden çıkarsan son kayıttan sonraki düzenlemeleri kaybedersin.",
-                        ));
+                        let guests = home.room.guests();
+                        let unsaved = home.dirty || guests == 0;
+                        let title = if unsaved {
+                            tr("Save your changes?", "Değişiklikleri kaydedelim mi?")
+                        } else {
+                            tr("Close the room?", "Oda kapatılsın mı?")
+                        };
+                        ui.label(RichText::new(title).heading().size(23.));
+                        if unsaved {
+                            ui.label(
+                                tr(
+                                    "{} has unsaved changes.",
+                                    "{} projesinde kaydedilmemiş değişiklikler var.",
+                                )
+                                .replacen("{}", home.name(), 1),
+                            );
+                            ui.weak(tr(
+                                "If you leave without saving, you lose every edit since the last save.",
+                                "Kaydetmeden çıkarsan son kayıttan sonraki düzenlemeleri kaybedersin.",
+                            ));
+                        }
+                        if guests > 0 {
+                            let mut text = crate::room::closing(guests, true);
+                            if unsaved {
+                                let first = tr("The room closes too.", "Oda da kapanır.");
+                                text = format!("{first} {text}");
+                            }
+                            ui.label(text);
+                        }
                         if let Some(msg) = &home.notice {
                             ui.colored_label(RED, crate::locale::feedback(msg));
                         }
                         ui.horizontal_wrapped(|ui| {
-                            if crate::assistant::primary(ui, tr("Save", "Kaydet"), true) {
+                            if !unsaved {
+                                let close = tr("Close the room", "Odayı kapat");
+                                if crate::assistant::primary(ui, close, true) {
+                                    self.file_request = Some(Command::Leave(false));
+                                }
+                            } else if crate::assistant::primary(ui, tr("Save", "Kaydet"), true) {
                                 self.file_request = Some(Command::Leave(true));
                             }
-                            if ui
-                                .button(tr("Leave without saving", "Kaydetmeden çık"))
-                                .clicked()
+                            if unsaved
+                                && ui
+                                    .button(tr("Leave without saving", "Kaydetmeden çık"))
+                                    .clicked()
                             {
                                 self.file_request = Some(Command::Leave(false));
                             }
@@ -499,7 +518,8 @@ impl Panels {
                 ui.response()
             })
             .inner;
-        if let Some(dialog) = self.dialog {
+        // The room waits for this answer. Its dialog comes back afterwards.
+        if let Some(dialog) = self.dialog.filter(|d| !matches!(d, Dialog::Room)) {
             self.modal(ctx, dialog, model)
         }
         PanelOutput {

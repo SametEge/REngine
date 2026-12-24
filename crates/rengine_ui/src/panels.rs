@@ -60,7 +60,9 @@ pub struct PanelModel<'a> {
 
 impl PanelModel<'_> {
     pub(crate) fn read_only(&self) -> bool {
-        self.playing || self.assistant.review.as_ref().is_some_and(|r| r.preview)
+        self.playing
+            || self.assistant.review.as_ref().is_some_and(|r| r.preview)
+            || self.home.room.view_only()
     }
 }
 
@@ -235,6 +237,7 @@ pub struct Panels {
     pub(super) ai: crate::assistant::Assistant,
     pub(crate) skills: crate::skills::State,
     pub(crate) connect: crate::connect::State,
+    pub(crate) room: crate::room::State,
     pub(super) draft: String,
     pub(super) drafts: Vec<String>,
     pub(crate) export: crate::export::Form,
@@ -308,6 +311,7 @@ impl Panels {
                 let chat = Rect::from_min_max(view.left_bottom(), pos2(right, all.bottom()));
                 self.assistant(&mut child(ui, "draft", chat), &model, &mut actions);
                 let response = viewport(ui, view, &model, &mut actions);
+                self.room_overlay(ui, view, &model);
                 for x in [left, right] {
                     ui.painter()
                         .vline(x, top..=all.bottom(), (1., theme().border));
@@ -593,7 +597,7 @@ impl Panels {
             model,
         );
         // Two buttons lose their words before the export or a connected program loses its place.
-        let room_width = 83.;
+        let room_width = crate::room::button_width(&model.home.room, false);
         let free = r.right() - modes.right() - 118. - 56. - room_width - 24.;
         let sign = crate::connect::sign_width(ui, &model.home.connect);
         let compact = r.width() < 790. || free < crate::export::NARROW + sign;
@@ -620,24 +624,12 @@ impl Panels {
             self.ai.usage_tab(ui.ctx());
             self.dialog = Some(Dialog::Account);
         }
-        let room_width = if compact { 35. } else { room_width };
+        let room_width = crate::room::button_width(&model.home.room, compact);
         let room = Rect::from_min_size(
             account.min - vec2(room_width + 8., 0.),
             vec2(room_width, 32.),
         );
-        if button(
-            ui,
-            room,
-            "room",
-            Icon::Users,
-            if compact { "" } else { tr("Room", "Oda") },
-            false,
-        )
-        .on_hover_text(tr("Session details", "Oturum ayrıntıları"))
-        .clicked()
-        {
-            self.dialog = Some(Dialog::Room);
-        }
+        self.room_button(ui, room, &model.home.room, compact);
         let space = Rect::from_min_max(
             pos2(modes.right() + 8., room.top()),
             room.left_bottom() - vec2(8., 0.),
@@ -670,6 +662,9 @@ impl Panels {
             if matches!(dialog, Dialog::Skills) {
                 self.skills.leave(&model.home.skills);
             }
+            if matches!(dialog, Dialog::Room) {
+                self.room.closed(ctx, &model.home.room);
+            }
             self.ai.clear_key(ctx);
             self.dialog = None;
         }
@@ -680,10 +675,10 @@ impl Panels {
         let title = match dialog {
             Dialog::Settings => return self.settings_contents(ui, model),
             Dialog::Account => return self.ai.accounts(ui, model, self.logo.as_ref()),
+            Dialog::Room => return self.room_dialog(ui, model),
             Dialog::Export => return self.export_contents(ui, model),
             Dialog::Skills => return self.skills_contents(ui, model),
             Dialog::Connect => return self.connect_contents(ui, model),
-            Dialog::Room => tr("Room details", "Oda ayrıntıları"),
             Dialog::Review => tr("Review details", "İnceleme ayrıntıları"),
             Dialog::Snapshot => "scene.json",
             Dialog::Drafts => tr("Private drafts", "Özel taslaklar"),
@@ -706,26 +701,9 @@ impl Panels {
         }
         ui.add_space(10.);
         match dialog {
-            Dialog::Room => {
-                ui.label(tr(
-                    "This project runs locally on this device.",
-                    "Bu proje cihazınızda çalışıyor.",
-                ));
-                ui.label(format!(
-                    "{} {}  /  {} {}",
-                    model.project.entities().len(),
-                    tr("objects", "nesne"),
-                    tr("Revision", "Sürüm"),
-                    model.project.revision()
-                ));
-                ui.separator();
-                ui.label(tr(
-                    "Shared editing is not available in this version. Nobody else can see this project.",
-                    "Birlikte düzenleme bu sürümde yok. Projenizi başka kimse göremez.",
-                ));
-            }
             Dialog::Settings
             | Dialog::Account
+            | Dialog::Room
             | Dialog::Export
             | Dialog::Skills
             | Dialog::Connect => {}
@@ -894,6 +872,8 @@ fn viewport(
         tr("Preview", "Önizleme")
     } else if model.playing {
         tr("Playtest", "Oyun testi")
+    } else if model.home.room.view_only() {
+        tr("View only", "İzleme")
     } else {
         tr("Perspective", "Perspektif")
     };

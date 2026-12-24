@@ -350,14 +350,27 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 || now < self.awake_until
                 || self.session.play.is_some()
                 || self.session.files.view.importing
+                || self.session.room.lively()
                 || !context.input(|i| i.raw.hovered_files.is_empty());
             let studio = &self.session.studio;
-            let waiting = studio.view.busy || studio.skills.busy() || self.session.export.busy();
+            let waiting = studio.view.busy
+                || studio.skills.busy()
+                || self.session.export.busy()
+                || self.session.room.active();
             due = next_draw(self.next_frame, animated, waiting);
             if due.is_some_and(|at| now >= at) {
                 window.request_redraw();
                 due = None;
             }
+        } else if self.session.room.active() {
+            // A minimized editor stays a member of the room.
+            let now = Instant::now();
+            if now >= self.next_frame {
+                self.session.poll_room(BACKGROUND.as_secs_f32());
+                self.session.sync_room(None);
+                self.next_frame = now + BACKGROUND;
+            }
+            due = Some(self.next_frame);
         }
         let due = due.into_iter().chain(self.graphics.wake()).min();
         events.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));

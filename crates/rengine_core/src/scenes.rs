@@ -113,6 +113,70 @@ impl ProjectSnapshot {
         }
         Ok(())
     }
+    /// Objects of a named scene, open or not.
+    pub fn objects_in(&self, scene: &str) -> Option<&BTreeMap<EntityUid, SceneEntity>> {
+        if scene == self.scenes.active {
+            return Some(&self.entities);
+        }
+        self.scenes.inactive.get(scene).map(|s| &s.entities)
+    }
+    /// Sun settings of a named scene, open or not.
+    pub fn lighting_in(&self, scene: &str) -> Option<Lighting> {
+        if scene == self.scenes.active {
+            return Some(self.lighting);
+        }
+        self.scenes.inactive.get(scene).map(|s| s.lighting)
+    }
+    /// Edit a named scene while another one stays open. Atomic like [`Self::edit`].
+    pub fn edit_in(&mut self, scene: &str, ops: &[SceneOp]) -> Result<Vec<SceneOp>, SceneError> {
+        if ops.iter().any(|op| matches!(op, SceneOp::Scene { .. })) {
+            return Err(SceneError::InvalidBatch);
+        }
+        if scene == self.scenes.active {
+            return self.edit(ops);
+        }
+        let open = self.scenes.active.clone();
+        self.switch_scene(scene.into(), false)?;
+        let result = self.edit(ops);
+        self.switch_scene(open, false)?;
+        result
+    }
+    /// Add a blank scene without opening it.
+    pub fn add_scene(&mut self, name: &str) -> Result<(), SceneError> {
+        let open = self.scenes.active.clone();
+        let command = SceneCommand::New(name.into());
+        self.edit(&[SceneOp::Scene { command }])?;
+        self.switch_scene(open, false)
+    }
+    /// Remove a blank scene other than the start scene. An open one closes first.
+    pub fn remove_scene(&mut self, name: &str) -> Result<(), SceneError> {
+        let blank = self
+            .objects_in(name)
+            .ok_or(SceneError::InvalidName)?
+            .is_empty()
+            && self.lighting_in(name) == Some(Lighting::default());
+        if !blank || name == self.scenes.startup {
+            return Err(SceneError::InvalidBatch);
+        }
+        let next = self.revision.checked_add(1);
+        self.revision = next.ok_or(SceneError::RevisionExhausted)?;
+        if name == self.scenes.active {
+            return self.switch_scene(self.scenes.startup.clone(), true);
+        }
+        self.scenes.inactive.remove(name);
+        Ok(())
+    }
+    /// Continue with another version of the same document as one more revision. The scene
+    /// that is open stays open while it exists.
+    pub fn adopt(&mut self, mut content: Self) -> Result<(), SceneError> {
+        let next = self.revision.checked_add(1);
+        content.revision = next.ok_or(SceneError::RevisionExhausted)?;
+        if content.scenes.inactive.contains_key(&self.scenes.active) {
+            content.switch_scene(self.scenes.active.clone(), false)?;
+        }
+        *self = content;
+        Ok(())
+    }
     fn switch_scene(&mut self, name: String, discard: bool) -> Result<(), SceneError> {
         let stored = self
             .scenes

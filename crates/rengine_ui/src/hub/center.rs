@@ -143,6 +143,14 @@ impl Panels {
                     }
                     page = target;
                 }
+                let rail = all.split_left_right_at_x(all.left() + sidebar).0;
+                if shared_room(ui, rail, v.room.status, !welcome || ready) {
+                    // The guide has no place for a project that arrives.
+                    if page == Page::Guide {
+                        page = Page::Recent;
+                    }
+                    self.dialog = Some(Dialog::Room);
+                }
                 if let Some(turkish) = language(ui, all.split_left_right_at_x(all.left() + sidebar).0) {
                     self.ai.request = Some(crate::Request::Language(turkish));
                 }
@@ -351,6 +359,39 @@ fn navigation(
         );
     }
     next
+}
+
+/// Below the pages: work in the project of someone else. True opens the room dialog.
+fn shared_room(ui: &Ui, rail: Rect, status: crate::room::Status, enabled: bool) -> bool {
+    let r = Rect::from_min_size(
+        pos2(rail.left() + 12., rail.top() + 45. + 79. + 4. * 49.),
+        vec2(rail.width() - 24., 43.),
+    );
+    let waiting = status != crate::room::Status::Alone;
+    let text = if waiting {
+        tr("Connecting…", "Bağlanıyor…")
+    } else {
+        tr("Join a room", "Odaya katıl")
+    };
+    let p = ui.painter();
+    let response = enabled.then(|| interactive(ui, r, "nav_room", text, false));
+    if response.as_ref().is_some_and(|response| response.hovered()) {
+        p.rect_filled(r, 7, HOVER);
+    }
+    let color = match (enabled, waiting) {
+        (false, _) => theme().dim,
+        (true, true) => crate::room::AMBER,
+        (true, false) => theme().text,
+    };
+    icon(p, r.left_center() + vec2(21., 0.), 19., Icon::Users, color);
+    p.text(
+        r.left_center() + vec2(40., 0.),
+        Align2::LEFT_CENTER,
+        text,
+        font(ui, 15.),
+        color,
+    );
+    response.is_some_and(|response| response.clicked())
 }
 
 /// Both names are written in their own language, so either reader can find the switch.

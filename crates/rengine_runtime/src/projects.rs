@@ -32,7 +32,7 @@ pub(super) struct Projects {
     root: PathBuf,
     pub(super) folder: PathBuf,
     pub(super) id: Uuid,
-    saved: ProjectSnapshot,
+    pub(super) saved: ProjectSnapshot,
     /// Revision for which `view.dirty` was last worked out.
     compared: Option<u64>,
     original: Option<[u8; 32]>,
@@ -151,6 +151,7 @@ impl EditorSession {
             return;
         };
         self.files.root = root.to_owned();
+        self.room = crate::room::Room::open(root);
         self.files.view.parent = root.join("Projeler");
         // Previous releases kept a single built-in workspace. Its private files
         // stay on this device, under the existing key, even after relocation.
@@ -236,6 +237,7 @@ impl EditorSession {
                     .all_objects()
                     .any(|d| d.shape == Shape::Mesh(*id))
                 || self.history.references(*id)
+                || self.room.references(*id)
         });
     }
     fn create(&mut self, name: &str, parent: PathBuf, template: Template, count: u8) -> Result<()> {
@@ -277,7 +279,7 @@ impl EditorSession {
         atomic(&folder.join(SCENE), &bytes, false)?;
         self.open_project(folder, None)
     }
-    fn open_project(&mut self, path: PathBuf, expected: Option<Uuid>) -> Result<()> {
+    pub(super) fn open_project(&mut self, path: PathBuf, expected: Option<Uuid>) -> Result<()> {
         let folder = if path.file_name().is_some_and(|s| s == SCENE) && !path.is_dir() {
             path.parent().ok_or(MISSING)?.to_owned()
         } else {
@@ -385,11 +387,13 @@ impl EditorSession {
         self.files.compared = None;
         self.files.view.screen = Screen::Editor;
         self.files.reset_panels = true;
+        self.room.moved();
         self.files.touch();
         self.message = None;
         Ok(())
     }
     pub(super) fn save_project(&mut self) -> Result<()> {
+        self.room.can_save()?;
         let f = &mut self.files;
         let scene = f.folder.join(SCENE);
         let lock = fs::OpenOptions::new()
@@ -452,6 +456,7 @@ impl EditorSession {
         f.assets = doc.assets;
         f.saved = doc.scene;
         f.compared = None;
+        self.room.saved(&f.saved);
         self.message = Some(Notice::info("Project saved."));
         Ok(())
     }
@@ -459,7 +464,8 @@ impl EditorSession {
         if self.files.view.screen == Screen::Confirm {
             return false;
         }
-        if self.files.view.screen == Screen::Editor && self.unsaved() {
+        self.keep_copy();
+        if self.files.view.screen == Screen::Editor && (self.unsaved() || self.room.guests()) {
             if self.play.is_some() {
                 let _ = self.action(rengine_ui::Action::TogglePlay);
             }
@@ -483,10 +489,16 @@ impl EditorSession {
         {
             self.open_outside(&path, panels);
         }
-        if std::mem::take(&mut self.files.reset_panels) {
+        self.settle_panels(panels);
+        self.sync_files();
+    }
+    /// Give another project its own drafts and an empty search. Returns true for a new one.
+    pub(super) fn settle_panels(&mut self, panels: &mut Panels) -> bool {
+        let moved = std::mem::take(&mut self.files.reset_panels);
+        if moved {
             panels.switch_workspace(self.files.id)
         }
-        self.sync_files();
+        moved
     }
     /// Open a project named on the command line or by a later start.
     pub(super) fn open_outside(&mut self, path: &Path, panels: &mut Panels) {
@@ -496,9 +508,7 @@ impl EditorSession {
             self.files.view.notice = Some(text.clone());
             self.message = Some(Notice::error(text));
         }
-        if std::mem::take(&mut self.files.reset_panels) {
-            panels.switch_workspace(self.files.id)
-        }
+        self.settle_panels(panels);
         self.sync_files();
     }
     fn arrive(&mut self, path: &Path) -> Result<()> {
@@ -524,6 +534,14 @@ impl EditorSession {
         {
             return Err("Stop Play or finish the current request first.");
         }
+        // A room follows the window between two frames. A project that opens in the same step
+        // must not get there first.
+        if screen == Screen::Center
+            && matches!(cmd, Command::Create(..) | Command::Open(..))
+            && self.room.shared()
+        {
+            self.part_room(None);
+        }
         match (screen, cmd) {
             (Screen::Welcome, Command::Continue) => {
                 if self.files.remember(None, Uuid::nil()).is_err() {
@@ -539,7 +557,8 @@ impl EditorSession {
             (Screen::Editor, Command::Save) => self.save_project()?,
             (Screen::Editor, Command::Center) => {
                 self.files.closing = false;
-                self.files.view.screen = if self.unsaved() {
+                self.keep_copy();
+                self.files.view.screen = if self.unsaved() || self.room.guests() {
                     Screen::Confirm
                 } else {
                     self.files.refresh();

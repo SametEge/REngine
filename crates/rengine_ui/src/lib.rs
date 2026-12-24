@@ -15,6 +15,7 @@ pub use settings::{ProjectSettings, Settings, UserSettings, safe_model_id};
 mod inspector;
 mod panels;
 mod project;
+pub mod room;
 pub mod skills;
 /// Height shared by the file list and its native drop target.
 pub fn file_height(h: f32) -> f32 {
@@ -24,7 +25,7 @@ pub fn file_height(h: f32) -> f32 {
 mod tests;
 
 pub use assistant::{AssistantView, Attachments, Meter, Request, Review};
-pub use controls::command_click;
+pub use controls::{RED as DANGER, command_click};
 pub use egui;
 pub use egui_wgpu;
 pub use egui_winit;

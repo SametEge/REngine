@@ -98,6 +98,8 @@ pub(crate) fn show(ui: &mut Ui, model: &PanelModel<'_>, out: &mut Vec<Action>) {
                     r.left_center() + vec2(15., 0.),
                     if model.playing {
                         tr("Stop Play to edit", "Düzenlemek için oyunu durdurun")
+                    } else if model.home.room.view_only() {
+                        tr("View only · Shared room", "Yalnızca izleme · Ortak oda")
                     } else {
                         tr("Preview · Read only", "Önizleme · Salt okunur")
                     },
