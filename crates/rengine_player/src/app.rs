@@ -1,6 +1,7 @@
 //! Window of the game. Only the event loop owns it.
 
 use std::{
+    collections::VecDeque,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::Arc,
@@ -8,7 +9,10 @@ use std::{
 };
 
 use rengine_game::package::Package;
-use rengine_render::wgpu;
+use rengine_render::{
+    gpu::{Attempt, Wish, attempts},
+    wgpu,
+};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
@@ -41,9 +45,30 @@ struct App {
     pointer: Pointer,
     occluded: bool,
     next_frame: Instant,
-    /// Last time that the graphics device was replaced.
-    restarted: Option<Instant>,
+    ways: Ways,
     error: Option<PlayerError>,
+}
+
+/// Ways to draw that are left, in the order in which the editor tries them.
+struct Ways {
+    left: VecDeque<Attempt>,
+    /// Last time that the graphics device was replaced.
+    replaced: Option<Instant>,
+}
+
+impl Ways {
+    fn all() -> VecDeque<Attempt> {
+        attempts(&Wish::default(), &[]).into()
+    }
+
+    /// An open device failed. A driver that was updated or restarted works again, but one that
+    /// fails again this soon does not come back, so the next way follows.
+    fn replace(&mut self, now: Instant) {
+        if self.replaced.is_none_or(|before| now - before > RETRY) {
+            self.left = Self::all();
+        }
+        self.replaced = Some(now);
+    }
 }
 
 /// Last place of the pointer inside the window.
@@ -135,7 +160,8 @@ impl App {
                 ));
         }
         let window = Arc::new(events.create_window(attributes)?);
-        self.start_graphics(&window)?;
+        self.ways.left = Ways::all();
+        self.start_graphics(&window, PlayerError::Crashed)?;
         self.window = Some(window);
         if self.screen.is_none() {
             let folder = self.folder.clone();
@@ -145,11 +171,22 @@ impl App {
         Ok(())
     }
 
-    fn start_graphics(&self, window: &Arc<Window>) -> Result<(), PlayerError> {
-        let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(Arc::clone(window))?;
-        let job = move || pollster::block_on(Gpu::new(instance, surface));
-        Ok(work("graphics", self.proxy.clone(), job, Ready::Graphics)?)
+    /// Open the next way to draw. Without one, the game ends with the error of the last.
+    fn start_graphics(
+        &mut self,
+        window: &Arc<Window>,
+        mut last: PlayerError,
+    ) -> Result<(), PlayerError> {
+        while let Some(way) = self.ways.left.pop_front() {
+            match way.connect(Arc::clone(window)) {
+                Ok(connection) => {
+                    let job = move || pollster::block_on(Gpu::open(connection, way.software));
+                    return Ok(work("graphics", self.proxy.clone(), job, Ready::Graphics)?);
+                }
+                Err(error) => last = error.into(),
+            }
+        }
+        Err(last)
     }
 
     fn fail(&mut self, events: &ActiveEventLoop, error: PlayerError) {
@@ -180,12 +217,13 @@ impl App {
             // A driver update or a restarted driver takes the device away. The game goes on
             // with a new one.
             Err(
-                PlayerError::Crashed
-                | PlayerError::Surface(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Other),
-            ) if self.restarted.is_none_or(|t| start - t > RETRY) => {
-                self.restarted = Some(start);
+                error @ (PlayerError::Crashed
+                | PlayerError::Gpu(_)
+                | PlayerError::Surface(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Other)),
+            ) => {
+                self.ways.replace(start);
                 self.display = None;
-                if let Err(error) = self.start_graphics(&window) {
+                if let Err(error) = self.start_graphics(&window, error) {
                     self.fail(events, error);
                 }
                 return;
@@ -228,7 +266,12 @@ impl ApplicationHandler<Ready> for App {
         match event {
             Ready::Graphics(result) => match *result {
                 Ok(gpu) => self.display = Some(Box::new(Display::new(&window, gpu))),
-                Err(error) => return self.fail(events, error),
+                Err(error) => {
+                    if let Err(error) = self.start_graphics(&window, error) {
+                        self.fail(events, error);
+                    }
+                    return;
+                }
             },
             Ready::Game(result) => match (*result).and_then(|package| Ok(Screen::new(package)?)) {
                 Ok(screen) => {
@@ -312,9 +355,42 @@ pub fn run(folder: PathBuf) -> Result<(), PlayerError> {
         pointer: Pointer::default(),
         occluded: false,
         next_frame: Instant::now(),
-        restarted: None,
+        ways: Ways {
+            left: VecDeque::new(),
+            replaced: None,
+        },
         error: None,
     };
     events.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_driver_leads_to_the_next_way_to_draw() {
+        let all = Ways::all();
+        // On every system at least one interface and the processor.
+        assert!(all.len() > 1 && all.back().is_some_and(|way| way.software));
+        let mut ways = Ways {
+            left: all.clone(),
+            replaced: None,
+        };
+        let start = Instant::now();
+        assert_eq!(ways.left.pop_front().as_ref(), all.front());
+        // The driver was updated, so the best way works again.
+        ways.replace(start);
+        assert_eq!(ways.left.pop_front().as_ref(), all.front());
+        // It fails again at once. Every further failure leads one step on, until none is left.
+        for (second, way) in (1..).zip(all.iter().skip(1)) {
+            ways.replace(start + Duration::from_secs(second));
+            assert_eq!(ways.left.pop_front().as_ref(), Some(way));
+        }
+        ways.replace(start + Duration::from_secs(9));
+        assert!(ways.left.is_empty());
+        ways.replace(start + Duration::from_secs(60));
+        assert_eq!(ways.left.front(), all.front());
+    }
 }

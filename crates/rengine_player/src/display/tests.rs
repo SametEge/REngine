@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, error::Error, sync::mpsc, time::Duration};
 
 use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 use rengine_game::{course, package::Package};
-use rengine_render::wgpu;
+use rengine_render::{SceneRenderer, wgpu};
 
 use super::Painter;
 use crate::screen::Screen;
@@ -112,8 +112,9 @@ fn native_gpu_pictures_of_the_game() -> Result<(), Box<dyn Error>> {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
+    let renderer = SceneRenderer::new(&device, 1, 1)?;
     let mut canvas = Canvas {
-        painter: Painter::new(device, queue, format)?,
+        painter: Painter::new(device, queue, format, renderer),
         texture,
         context: Context::default(),
     };

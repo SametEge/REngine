@@ -1,15 +1,24 @@
 //! Graphics device of the game window.
 
-use std::{
-    sync::{Arc, mpsc},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use rengine_core::Shape;
-use rengine_render::{Instance, SceneRenderer, wgpu};
+use rengine_render::{
+    Instance, Quality, SceneRenderer, Shadows,
+    gpu::{Connection, Health},
+    wgpu,
+};
 use winit::{dpi::PhysicalSize, window::Window};
 
 use crate::{PlayerError, screen::Screen};
+
+/// Picture of a computer without a usable card. The processor draws every pixel then.
+const PLAIN: Quality = Quality {
+    scale: 50,
+    samples: 1,
+    shadows: Shadows::Off,
+    ..Quality::STANDARD
+};
 
 /// Draws the picture: the scene below, the score and the menu above.
 struct Painter {
@@ -27,20 +36,20 @@ impl Painter {
         device: wgpu::Device,
         queue: wgpu::Queue,
         format: wgpu::TextureFormat,
-    ) -> Result<Self, PlayerError> {
-        let renderer = SceneRenderer::new(&device, 1, 1)?;
+        renderer: SceneRenderer,
+    ) -> Self {
         let mut menu = egui_wgpu::Renderer::new(&device, format, Default::default());
         let texture =
             menu.register_native_texture(&device, renderer.view(), wgpu::FilterMode::Linear);
-        Ok(Self {
+        Self {
             device,
             queue,
             renderer,
             menu,
             texture,
-            size: [1, 1],
+            size: [0, 0],
             instances: vec![],
-        })
+        }
     }
 
     /// Give the scene as many pixels as the window has.
@@ -152,54 +161,23 @@ pub struct Gpu {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
-    errors: mpsc::Receiver<wgpu::Error>,
+    health: Health,
 }
 
 impl Gpu {
-    /// Choose the fastest device that can draw into the window.
-    pub async fn new(
-        instance: wgpu::Instance,
-        surface: wgpu::Surface<'static>,
-    ) -> Result<Self, PlayerError> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("REngine game"),
-                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-                ..Default::default()
-            })
-            .await?;
-        let (sender, errors) = mpsc::sync_channel(1);
-        device.on_uncaptured_error(Arc::new(move |error| {
-            let _ = sender.try_send(error);
-        }));
-        let mut config = surface
-            .get_default_config(&adapter, 1, 1)
-            .ok_or(PlayerError::IncompatibleSurface)?;
-        let formats = surface.get_capabilities(&adapter).formats;
-        let plain = [
-            wgpu::TextureFormat::Bgra8Unorm,
-            wgpu::TextureFormat::Rgba8Unorm,
-        ];
-        if let Some(format) = formats.into_iter().find(|f| plain.contains(f)) {
-            config.format = format;
-        }
-        config.present_mode = wgpu::PresentMode::AutoVsync;
-        let painter = Painter::new(device, queue, config.format)?;
-        if let Ok(error) = errors.try_recv() {
-            return Err(error.into());
-        }
+    /// Open the card. It has to draw a first picture, which proves that its driver works.
+    pub async fn open(connection: Connection, processor: bool) -> Result<Self, PlayerError> {
+        let quality = if processor { PLAIN } else { Quality::STANDARD };
+        let mut gpu = connection.open(quality).await?;
+        // Nobody reads the times of the passes in a game.
+        gpu.renderer.set_timing(&gpu.device, &gpu.queue, false);
+        let painter = Painter::new(gpu.device, gpu.queue, gpu.config.format, gpu.renderer);
+        gpu.health.check()?;
         Ok(Self {
-            surface,
-            config,
+            surface: gpu.surface,
+            config: gpu.config,
             painter,
-            errors,
+            health: gpu.health,
         })
     }
 }
@@ -268,9 +246,7 @@ impl Display {
 
     /// Advance the game and show it. Without a game yet, show that it is loading.
     pub fn draw(&mut self, window: &Window, game: Option<&mut Screen>) -> Result<(), PlayerError> {
-        if let Ok(error) = self.gpu.errors.try_recv() {
-            return Err(error.into());
-        }
+        self.gpu.health.check()?;
         let frame = match self.gpu.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Outdated) => {

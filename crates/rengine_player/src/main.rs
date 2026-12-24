@@ -16,7 +16,11 @@ use std::{
 };
 
 use rengine_game::{SimulationError, package::PackageError};
-use rengine_render::{RenderError, wgpu};
+use rengine_render::{
+    RenderError,
+    gpu::{Fault, GpuError},
+    wgpu,
+};
 use thiserror::Error;
 
 /// Reasons to end the program with a message.
@@ -37,24 +41,15 @@ pub enum PlayerError {
     /// The platform failed to create a window.
     #[error("window creation failed: {0}")]
     Window(#[from] winit::error::OsError),
-    /// No usable graphics device for this window.
-    #[error("graphics adapter unavailable: {0}")]
-    Adapter(#[from] wgpu::RequestAdapterError),
-    /// Device initialization failed.
-    #[error("GPU initialization failed: {0}")]
-    Device(#[from] wgpu::RequestDeviceError),
-    /// Failed to bind the native window.
-    #[error("surface creation failed: {0}")]
-    CreateSurface(#[from] wgpu::CreateSurfaceError),
-    /// The window and device share no supported format.
-    #[error("the window has no compatible presentation format")]
-    IncompatibleSurface,
+    /// No card of this computer draws into the window.
+    #[error("no usable graphics card: {0}")]
+    Graphics(#[from] GpuError),
     /// Acquisition failure that cannot be retried.
     #[error("presentation failed: {0}")]
     Surface(#[from] wgpu::SurfaceError),
-    /// GPU validation or device error.
-    #[error("GPU failure: {0}")]
-    Gpu(#[from] wgpu::Error),
+    /// The open device failed.
+    #[error(transparent)]
+    Gpu(#[from] Fault),
     /// A scene resource failed.
     #[error(transparent)]
     Render(#[from] RenderError),

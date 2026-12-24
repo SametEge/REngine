@@ -66,17 +66,20 @@ pub struct Quality {
 
 impl Default for Quality {
     fn default() -> Self {
-        Self {
-            scale: 100,
-            upscaler: Upscaler::default(),
-            sharpness: 90,
-            samples: 4,
-            shadows: Shadows::default(),
-        }
+        Self::STANDARD
     }
 }
 
 impl Quality {
+    /// The default, for constants that change only a part of it.
+    pub const STANDARD: Self = Self {
+        scale: 100,
+        upscaler: Upscaler::Fsr1,
+        sharpness: 90,
+        samples: 4,
+        shadows: Shadows::Medium,
+    };
+
     /// The nearest settings that a device with these sample counts can draw.
     #[must_use]
     pub fn fit(self, samples: &[u32]) -> Self {
