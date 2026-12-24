@@ -366,6 +366,7 @@ fn editor_status(text: &str) -> Option<&'static str> {
         }
         // Projects
         "Project saved." => "Proje kaydedildi.",
+        "Settings saved." => "Ayarlar kaydedildi.",
         "Could not write the file. Check the location, free space and permissions." => {
             "Dosya yazılamadı. Konumu, boş alanı ve yazma iznini kontrol edin."
         }
@@ -424,6 +425,9 @@ fn editor_status(text: &str) -> Option<&'static str> {
         }
         "The previous card and interface are in use again." => {
             "Önceki kart ve arabirim yeniden kullanılıyor."
+        }
+        "The new card or interface failed, so the previous one is in use again." => {
+            "Yeni kart veya arabirim çalışmadı, önceki yeniden kullanılıyor."
         }
         "No graphics card works, so the processor draws. Lower the quality if editing is slow." => {
             "Çalışan bir ekran kartı yok, görüntüyü işlemci çiziyor. Düzenleme yavaşsa kaliteyi düşürün."

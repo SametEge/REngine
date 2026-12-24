@@ -272,6 +272,11 @@ impl Panels {
         form.spacing_mut().button_padding = vec2(10., 6.);
         form.spacing_mut().interact_size.y = 30.;
         form.spacing_mut().slider_width = (body.width() - 95.).clamp(100., 340.);
+        // The question about a new card has no time to be searched for further up the page.
+        if model.home.graphics.trial.is_some() {
+            form.add_space(10.);
+            self.graphics.trial(&mut form, &model.home.graphics);
+        }
         ScrollArea::vertical()
             .id_salt(("settings-page", tab as u8))
             .auto_shrink([false, false])

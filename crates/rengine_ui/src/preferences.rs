@@ -391,7 +391,6 @@ impl Panels {
         let draft = &mut self.prefs.draft;
         let u = &mut draft.user;
         let p = &mut draft.project;
-        self.graphics.trial(ui, &model.home.graphics);
         match self.prefs.tab {
             Tab::General => {
                 appearance::general(ui, u, self.hub.template_art(ui.ctx()));

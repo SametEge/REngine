@@ -392,7 +392,12 @@ impl ApplicationHandler<UserEvent> for Desktop {
             due = Some(self.next_frame);
         }
         let due = due.into_iter().chain(self.graphics.wake()).min();
-        events.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        events.set_control_flow(if self.hands_over() {
+            // Looking after the previous device takes a moment, so this is no busy loop.
+            ControlFlow::Poll
+        } else {
+            due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+        });
     }
 }
 

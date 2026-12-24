@@ -6,7 +6,8 @@ use rengine_render::{
     gpu::{Fault, Next},
 };
 use rengine_ui::{
-    Action, Notice, PanelModel, Panels, egui::layers::ShapeIdx, egui_winit, hub::Screen as Page,
+    Action, Notice, PanelModel, Panels, egui::layers::ShapeIdx, egui_winit, graphics::Command,
+    hub::Screen as Page,
 };
 use winit::{dpi::PhysicalSize, window::Window};
 
@@ -29,6 +30,8 @@ const NO_SCENE: egui::TextureId = egui::TextureId::User(u64::MAX);
 pub(super) struct Frame {
     /// None while no device draws.
     screen: Option<Screen>,
+    /// Another device waits for the window, so this one draws nothing more.
+    leaving: bool,
     /// Paints the panels until the first device has shown a picture.
     sketch: Option<Sketch>,
     /// Time between two frames that the painter needs, whatever the limit says.
@@ -59,6 +62,7 @@ impl Frame {
         let context = egui::Context::default();
         Self {
             screen: None,
+            leaving: false,
             sketch,
             pause: Duration::ZERO,
             wanted: None,
@@ -120,7 +124,20 @@ impl Frame {
 
     /// Take the device out as it is. Ending it can take longer than anybody wants to wait.
     pub(super) fn leave(&mut self) -> Option<Screen> {
+        self.leaving = false;
         self.screen.take()
+    }
+
+    /// Draw nothing more with this device. Returns whether its last pictures are finished, so
+    /// that another device can take the window.
+    pub(super) fn yields(&mut self) -> bool {
+        self.leaving = self.screen.is_some();
+        self.screen.as_mut().is_none_or(Screen::rests)
+    }
+
+    /// Nobody waits for the window any more.
+    pub(super) fn stays(&mut self) {
+        self.leaving = false;
     }
 
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -195,7 +212,7 @@ impl Frame {
         present_settings(session, graphics, now);
         let (output, extent) = self.layout(window, session, panels, elapsed, texture);
         if let Some(command) = panels.take_graphics_command() {
-            graphics.command(command);
+            obey(command, session, graphics);
         }
         self.images.store(&output.textures_delta);
         self.images.free(&output.textures_delta);
@@ -250,7 +267,7 @@ impl Frame {
         };
         // Waiting inside the driver would keep the window from its events, and nobody could even
         // close it.
-        if !screen.keeps_up() {
+        if self.leaving || !screen.keeps_up() {
             return Ok(());
         }
         if let Some(size) = self.wanted {
@@ -320,6 +337,15 @@ fn present_settings(session: &mut EditorSession, graphics: &mut Graphics, now: I
         }
         session.message = Some(notice);
     }
+}
+
+/// Pass on what a person chose. The search for cards starts on its own.
+fn obey(command: Command, session: &mut EditorSession, graphics: &mut Graphics) {
+    if command != Command::Search {
+        // What was said about the card before does not hold any more.
+        session.message = None;
+    }
+    graphics.command(command);
 }
 
 /// Without a picture nobody can see what a click or a key would do. Releases stay, so that no

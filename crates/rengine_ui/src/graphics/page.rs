@@ -207,17 +207,16 @@ impl State {
                             active.support.driver
                         ));
                     }
-                    ui.add(Label::new(note(facts.join("  ·  "))).wrap());
+                    // In the same place, because a line of its own would move the whole page while
+                    // somebody points at its entries.
+                    let facts = if view.busy {
+                        let text = tr("Starting the graphics card…", "Ekran kartı başlatılıyor…");
+                        note(text).color(CYAN)
+                    } else {
+                        note(facts.join("  ·  "))
+                    };
+                    ui.add(Label::new(facts).wrap());
                 });
-                if view.busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(tr(
-                            "Starting the graphics card…",
-                            "Ekran kartı başlatılıyor…",
-                        ));
-                    });
-                }
                 ui.add_space(4.);
                 metrics(ui, view);
                 if let Some(numbers) = view.numbers.as_ref().filter(|n| n.recent.len() > 1) {
@@ -225,11 +224,18 @@ impl State {
                     graph(ui, &numbers.recent, goal(view));
                 }
             });
+        let because = |ui: &mut Ui, reason: &str| {
+            ui.label(note(format!("{} {reason}", tr("Reason:", "Neden:"))));
+        };
+        let mismatch = mismatch(view);
         if let Some(notice) = &view.notice {
             let color = if notice.failed { RED } else { CYAN };
             ui.colored_label(color, crate::locale::feedback(&notice.text));
+            if let (None, Some(reason)) = (&mismatch, &view.reason) {
+                because(ui, &crate::locale::feedback(reason));
+            }
         }
-        if let Some(text) = mismatch(view) {
+        if let Some(text) = mismatch {
             ui.colored_label(RED, text);
             // Nothing was tried with an interface that did not finish its last start.
             let skipped = (view.settings.api).is_some_and(|api| view.skipped.contains(&api));
@@ -239,7 +245,7 @@ impl State {
             );
             let reason = view.reason.as_deref().map(crate::locale::feedback);
             if let Some(reason) = reason.or_else(|| skipped.then(|| unfinished.into())) {
-                ui.label(note(format!("{} {reason}", tr("Reason:", "Neden:"))));
+                because(ui, &reason);
             }
             if follow(ui.button(tr("Try again", "Yeniden dene"))).clicked() {
                 self.command = Some(Command::Apply(view.settings.clone()));
@@ -353,9 +359,6 @@ impl State {
         } else {
             None
         };
-        if let Some(reason) = locked {
-            ui.label(note(reason));
-        }
         let Some(cards) = &view.cards else {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -370,6 +373,10 @@ impl State {
             choose_card(ui, view, cards, next);
             choose_api(ui, view, cards, next);
         });
+        // Below the list, because a new line above it would move the entries under the pointer.
+        if let Some(reason) = locked {
+            ui.label(note(reason));
+        }
     }
 }
 
@@ -840,7 +847,11 @@ fn choose_api(ui: &mut Ui, view: &View, cards: &[Card], next: &mut Settings) {
 fn absent(ui: &mut Ui, view: &View) {
     let active = view.active.as_ref();
     let nvidia = active.is_some_and(|a| a.card.vendor == NVIDIA && a.card.name.contains("RTX"));
-    let rays = active.is_some_and(|active| active.support.rays);
+    // The card can do it even if the interface in use does not offer it.
+    let cards = view.cards.iter().flatten();
+    let same = cards.filter(|card| active.is_some_and(|a| a.card.matches(&card.id)));
+    let mut offers = same.flat_map(|card| &card.apis);
+    let rays = active.is_some_and(|a| a.support.rays) || offers.any(|support| support.rays);
     let rows = [
         (
             "NVIDIA DLSS",

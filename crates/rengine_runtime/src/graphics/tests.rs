@@ -368,11 +368,15 @@ fn a_device_that_fails_before_the_yes_gives_way_to_the_previous_one() {
         assert!(pc.view().trial.is_some());
         pc.fail(&fault);
         pc.draws("RTX", Api::Vulkan);
-        assert_eq!(pc.told().as_deref(), Some(RETURNED));
+        // Nobody may think that only the answer was missing.
+        assert_eq!(pc.told().as_deref(), Some(FAILED));
+        assert_eq!(pc.view().reason, Some(fault.to_string()));
         assert_eq!(pc.graphics.settings().api, None);
         // The picture stays, because it always worked with this device.
         assert_eq!(pc.graphics.settings().quality, Level::High.quality());
         assert_eq!(pc.view().trial, None);
+        pc.change(|s| s.api = Some(Api::Dx12));
+        assert_eq!(pc.view().reason, None, "the next attempt starts afresh");
     }
 }
 

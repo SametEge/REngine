@@ -71,6 +71,7 @@ const RESTARTED: &str =
     "The graphics driver stopped and was started again. Your work is unchanged.";
 const LOWERED: &str = "The graphics card ran out of memory. The picture quality was lowered.";
 const RETURNED: &str = "The previous card and interface are in use again.";
+const FAILED: &str = "The new card or interface failed, so the previous one is in use again.";
 const PROCESSOR: &str =
     "No graphics card works, so the processor draws. Lower the quality if editing is slow.";
 const PLAIN: &str = "The scene cannot be drawn on this computer. You can still save your project.";
@@ -193,6 +194,8 @@ pub(crate) struct Graphics {
     taken: bool,
     /// What to tell as soon as something draws again.
     news: Option<Notice>,
+    /// Why the device on trial failed, until the previous one is back.
+    excuse: Option<String>,
     message: Option<Notice>,
     fatal: Option<String>,
     search: Search,
@@ -244,6 +247,7 @@ impl Graphics {
             seen: false,
             taken: false,
             news: None,
+            excuse: None,
             message: None,
             fatal: None,
             search: Search::Idle,
@@ -433,7 +437,7 @@ impl Graphics {
         }
         match (self.served(), flight.stale) {
             (true, true) => self.rename(known),
-            (true, false) => {}
+            (true, false) => self.view.reason = self.excuse.take(),
             // Better than nothing, but somebody asked for something else since.
             (false, true) => self.series = Some(self.series(Cause::Choice)),
             (false, false) => {
@@ -496,7 +500,8 @@ impl Graphics {
             // The device did not survive the time to confirm it.
             self.wish = self.confirmed();
             self.lost = None;
-            self.news = Some(Notice::info(RETURNED));
+            self.news = Some(Notice::error(FAILED));
+            self.excuse = Some(fault.to_string());
         } else if let (Fault::Memory, Some(lower)) = (fault, cheaper(self.view.settings.quality)) {
             // The same picture would not fit again.
             self.cap = Some(lower);
@@ -909,6 +914,7 @@ impl Graphics {
         self.lost = None;
         self.again = None;
         self.news = None;
+        self.excuse = None;
         self.view.reason = None;
         if self.served() {
             return self.rename(self.trial.is_none());

@@ -7,10 +7,13 @@ use egui::{
 use super::*;
 use crate::controls::*;
 
-/// Draw the numbers into the upper right corner of the viewport `r`.
+/// Side of the corner in which the axes of the scene turn.
+const AXES: f32 = 100.;
+
+/// Draw the numbers beside the axes in the upper right corner of the viewport `r`.
 ///
-/// `tools` is the width of the toolbar on the left. The numbers move below it where both do
-/// not fit side by side.
+/// `tools` is the width of the toolbar on the left. The numbers move below the axes where all
+/// three do not fit side by side.
 pub(crate) fn overlay(p: &Painter, r: Rect, tools: f32, view: &View) {
     if !view.settings.overlay {
         return;
@@ -31,9 +34,13 @@ pub(crate) fn overlay(p: &Painter, r: Rect, tools: f32, view: &View) {
     let first = p.layout_no_wrap(first, FontId::proportional(14.), theme().text);
     let second = p.layout_no_wrap(second, FontId::proportional(12.), theme().mid);
     let size = vec2(first.size().x.max(second.size().x) + 20., 42.);
-    let beside = r.width() - tools >= size.x + 24.;
-    let top = r.top() + if beside { 12. } else { 52. };
-    let place = Rect::from_min_size(pos2(r.right() - 12. - size.x, top), size);
+    let beside = r.width() - tools >= size.x + AXES + 12.;
+    let corner = if beside {
+        r.right_top() + vec2(-AXES, 12.)
+    } else {
+        r.right_top() + vec2(-12., AXES)
+    };
+    let place = Rect::from_min_size(corner - vec2(size.x, 0.), size);
     p.rect(
         place,
         8,

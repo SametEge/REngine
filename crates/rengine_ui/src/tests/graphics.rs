@@ -499,12 +499,51 @@ fn a_failed_start_names_both_devices_and_can_be_tried_again() {
 }
 
 #[test]
+fn a_card_that_failed_on_trial_is_named_with_the_reason() {
+    let mut view = computer();
+    let text = "The new card or interface failed, so the previous one is in use again.";
+    view.notice = Some(Notice::error(text));
+    view.reason = Some("GPU failure: swapchain creation".into());
+    let mut app = opened(view);
+    app.reveal(text);
+    app.reveal("Reason: GPU failure: swapchain creation");
+    assert!(!app.in_view("Try again"), "the wanted card draws");
+    app.assistant.settings.user.turkish = true;
+    app.panels.open_settings(&app.assistant);
+    app.reveal("Yeni kart veya arabirim çalışmadı, önceki yeniden kullanılıyor.");
+    app.reveal("Neden: ekran kartı hatası: swapchain creation");
+}
+
+#[test]
+fn a_change_of_the_card_moves_no_entry_of_the_list() {
+    let mut app = opened(computer());
+    app.reveal(BUILT_IN);
+    let place = |app: &Harness| {
+        let found = app.visible.iter().find(|(label, _)| label == BUILT_IN);
+        found.map(|(_, rect)| rect.top())
+    };
+    let before = place(&app);
+    app.home.graphics.busy = true;
+    for _ in 0..3 {
+        app.frame(vec![]);
+    }
+    // A line of text is more than ten times as high as what the rounding of a page changes.
+    let moved = before.zip(place(&app)).map(|(a, b)| (a - b).abs());
+    assert!(moved.is_some_and(|by| by < 2.), "{moved:?}");
+    app.reveal("Wait until the new card has started.");
+}
+
+#[test]
 fn a_new_card_asks_for_an_answer_inside_and_outside_the_settings() {
     let mut view = computer();
     view.trial = Some(12);
     let mut app = opened(view);
     app.reveal("Otherwise the previous card and interface return in 12 s.");
     app.reveal("First answer whether the picture looks right.");
+    // The cards stand at the end of the page. The question stays in sight there as well.
+    app.scroll(-10_000.);
+    assert!(app.in_view("Why there is no DLSS or ray tracing"));
+    assert!(app.in_view("Does the picture look right?") && app.in_view("Keep it"));
     app.pick(BUILT_IN);
     assert_eq!(app.command(), None, "a second change during the question");
     app.pick("Keep it");
@@ -683,6 +722,12 @@ fn missing_techniques_have_reasons_instead_of_switches() {
         app.pick("Why there is no DLSS or ray tracing");
         for _ in 0..12 {
             app.frame(vec![]);
+        }
+        // Direct3D 12 does not offer it here. That says nothing about the card.
+        let other = id(0x10de, 0x2f04, FAST);
+        if let Some(active) = app.home.graphics.active.as_mut().filter(|_| rays) {
+            active.card = other;
+            active.support = support(Api::Dx12, &[1, 4]);
         }
         for (title, start) in [
             ("NVIDIA DLSS", dlss),

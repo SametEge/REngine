@@ -32,7 +32,10 @@ fn a_click_on_the_graphics_page_reaches_the_renderer_and_the_file() -> Test {
     a.click(a.locate("Graphics")?);
     // The page looks for cards on its own as long as nobody has told it any.
     assert_eq!(a.panels.take_graphics_command(), Some(Command::Search));
-    graphics.command(Command::Search);
+    let old = Notice::info("The previous card and interface are in use again.");
+    a.e.message = Some(old);
+    obey(Command::Search, &mut a.e, &mut graphics);
+    assert!(a.e.message.is_some(), "nobody has chosen anything");
     assert_eq!(
         graphics.take_search(std::time::Instant::now()),
         Some(vec![])
@@ -44,7 +47,8 @@ fn a_click_on_the_graphics_page_reaches_the_renderer_and_the_file() -> Test {
 
     a.click(a.locate("Ultra")?);
     let command = a.panels.take_graphics_command().ok_or("no command")?;
-    graphics.command(command);
+    obey(command, &mut a.e, &mut graphics);
+    assert_eq!(a.e.message, None, "it was about another card");
     let ultra = Level::Ultra.quality();
     assert_eq!(graphics.settings().quality, ultra);
     present_settings(&mut a.e, &mut graphics, Instant::now());
