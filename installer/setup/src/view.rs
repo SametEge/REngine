@@ -382,7 +382,7 @@ fn body(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Action> {
                     ui,
                     t(
                         "Your projects, settings and accounts stay as they are.",
-                        "Projelerin, ayarların ve hesapların olduğu gibi kalır.",
+                        "Projeleriniz, ayarlarınız ve hesaplarınız olduğu gibi kalır.",
                     ),
                 );
                 ui.add_space(8.);
@@ -419,17 +419,17 @@ fn body(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Action> {
             let text = match kind {
                 Kind::Remove if session.settings || session.projects => t(
                     "The program and everything you chose are gone from this computer.",
-                    "Program ve seçtiklerin bu bilgisayardan silindi.",
+                    "Program ve seçtikleriniz bu bilgisayardan silindi.",
                 ),
                 Kind::Remove => t(
                     "Your projects and settings are still here. A later installation finds them \
                      again.",
-                    "Projelerin ve ayarların duruyor. Yeniden kurarsan kaldığın yerden devam \
-                     edersin.",
+                    "Projeleriniz ve ayarlarınız duruyor. Yeniden kurarsanız kaldığınız yerden devam \
+                     edersiniz.",
                 ),
                 _ => t(
                     "You find it in the Start menu.",
-                    "Başlat menüsünde bulabilirsin.",
+                    "Başlat menüsünde bulabilirsiniz.",
                 ),
             };
             content(ui, title, |ui| {
@@ -501,7 +501,7 @@ fn install_page(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Actio
             ui,
             t(
                 "For your Windows account only, so no administrator is needed.",
-                "Yalnızca senin Windows hesabına kurulur, yönetici izni gerekmez.",
+                "Yalnızca sizin Windows hesabınıza kurulur, yönetici izni gerekmez.",
             ),
         );
         ui.add_space(8.);
@@ -626,7 +626,7 @@ fn maintain_page(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Acti
             t("Remove…", "Kaldır…"),
             t(
                 "Deletes the program. Your projects and settings can stay.",
-                "Programı siler. Projelerin ve ayarların kalabilir.",
+                "Programı siler. Projeleriniz ve ayarlarınız kalabilir.",
             ),
         );
     });
@@ -652,7 +652,7 @@ fn remove_page(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Action
             t(
                 "The program and its shortcuts are deleted. Your projects and settings stay on \
                  this computer.",
-                "Program ve kısayolları silinir. Projelerin ve ayarların bu bilgisayarda kalır.",
+                "Program ve kısayolları silinir. Projeleriniz ve ayarlarınız bu bilgisayarda kalır.",
             ),
         );
         let count = session.listed.len();
@@ -664,7 +664,7 @@ fn remove_page(ui: &mut Ui, session: &mut Session, fresh: bool) -> Option<Action
             ui,
             t(
                 "Only if you also want to delete them:",
-                "Yalnızca bunları da silmek istersen:",
+                "Yalnızca bunları da silmek isterseniz:",
             ),
             DIM,
         );
@@ -812,7 +812,7 @@ fn working_page(ui: &mut Ui, session: &mut Session, kind: Kind, fresh: bool) {
         }
         Step::Registering => t("Creating the shortcuts", "Kısayollar oluşturuluyor"),
         Step::Cleaning => t("Cleaning up", "Temizleniyor"),
-        Step::Deleting => t("Deleting what you chose", "Seçtiklerin siliniyor"),
+        Step::Deleting => t("Deleting what you chose", "Seçtikleriniz siliniyor"),
     };
     let whole = part(kind, step, done);
     content(ui, title, |ui| {

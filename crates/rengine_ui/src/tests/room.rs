@@ -158,7 +158,7 @@ fn a_project_opens_for_others_under_a_name() {
     app.wait();
     assert!(app.sees("REngine has no server in between."));
     assert!(app.sees("your router passes TCP port 47800 on to this computer"));
-    app.press_label("Only this computer, to try it with a second window");
+    app.press_label("Only this computer");
     let wish = app.choose("Open the room");
     let local = Reach {
         network: false,

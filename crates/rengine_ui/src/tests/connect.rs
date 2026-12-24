@@ -814,7 +814,7 @@ fn first_run_and_settings_offer_account_skill_and_skip() {
         settle(&mut app);
         app.target(name("Cursor · Set up", "Cursor · Kurulu"));
         assert!(!has(&app, skip));
-        app.target(name("Manage skill", "Skill’i yönet"));
+        app.target(name("Manage AI programs", "YZ programlarını yönet"));
         assert!(app.panels.take_request().is_none());
     }
 }

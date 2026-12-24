@@ -352,7 +352,7 @@ impl Panels {
         ui.add_space(5.);
         ui.label(tr(
             "The skill and the permissions belong to one project. Open or create a project, then this window comes back by itself.",
-            "Skill ve izinler tek bir projeye aittir. Bir proje açın veya oluşturun, bu pencere kendiliğinden geri gelir.",
+            "Beceri ve izinler tek bir projeye aittir. Bir proje açın veya oluşturun, bu pencere kendiliğinden geri gelir.",
         ));
         let ready = !model.assistant.busy && model.assistant.review.is_none();
         ui.horizontal_wrapped(|ui| {
@@ -492,7 +492,7 @@ impl State {
         if self.removing == Some(agent) && installed {
             ui.label(tr(
                 "Remove the skill and the “rengine” entry from this project? Your own settings and the scene stay.",
-                "Skill ve “rengine” kaydı bu projeden kaldırılsın mı? Kendi ayarlarınız ve sahne kalır.",
+                "Beceri ve “rengine” kaydı bu projeden kaldırılsın mı? Kendi ayarlarınız ve sahne kalır.",
             ));
             ui.horizontal_wrapped(|ui| {
                 let remove = RichText::new(tr("Remove", "Kaldır")).color(RED);
@@ -518,7 +518,7 @@ impl State {
                 ui,
                 tr(
                     "Adds a skill and one “rengine” entry to this project and switches the access on. Your own settings stay as they are. A backup is saved first.",
-                    "Bu projeye bir skill ve tek bir “rengine” kaydı ekler, erişimi de açar. Kendi ayarlarınız değişmez. Önce yedek alınır.",
+                    "Bu projeye bir beceri ve tek bir “rengine” kaydı ekler, erişimi de açar. Kendi ayarlarınız değişmez. Önce yedek alınır.",
                 ),
             ),
             (Setup::Stale, _) => quiet(

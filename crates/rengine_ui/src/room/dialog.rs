@@ -264,10 +264,7 @@ fn share(ui: &mut Ui, form: &mut Form, view: &View) {
     ui.radio_value(
         &mut reach.network,
         false,
-        tr(
-            "Only this computer, to try it with a second window",
-            "Yalnızca bu bilgisayar, ikinci pencereyle denemek için",
-        ),
+        tr("Only this computer", "Yalnızca bu bilgisayar"),
     );
     CollapsingHeader::new(tr(
         "Friends in another network, port",

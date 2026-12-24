@@ -201,7 +201,7 @@ impl Panels {
                                 ui.add_space(5.);
                                 let intro = tr(
                                     "Choose a template, name the project and decide where to keep it.",
-                                    "Bir şablon seç, projene ad ver ve kaydedileceği klasörü belirle.",
+                                    "Bir şablon seçin, projenize ad verin ve kaydedileceği klasörü belirleyin.",
                                 );
                                 ui.label(RichText::new(intro).size(15.).color(theme().mid));
                             }
@@ -548,20 +548,20 @@ fn templates(
         (
             Template::Empty,
             tr("Empty project", "Boş proje"),
-            tr("Build your own scene", "Kendi sahneni kur"),
+            tr("Build your own scene", "Kendi sahnenizi kurun"),
         ),
         (
             Template::Course,
             tr("Collect and finish", "Topla ve bitir"),
             tr(
                 "Collect coins, reach the gate",
-                "Altınları topla, kapıya ulaş",
+                "Altınları toplayın, kapıya ulaşın",
             ),
         ),
         (
             Template::Pine,
             "Pine Ridge",
-            tr("Edit a forest camp", "Orman kampını düzenle"),
+            tr("Edit a forest camp", "Orman kampını düzenleyin"),
         ),
     ]
     .into_iter()
@@ -696,23 +696,23 @@ fn create(
     let hint = match form.template {
         _ if form.name.trim().is_empty() => tr(
             "Enter a project name to continue.",
-            "Devam etmek için bir proje adı gir.",
+            "Devam etmek için bir proje adı girin.",
         ),
         _ if form.location.folder.trim().is_empty() => tr(
             "Choose a folder for the project.",
-            "Projeyi kaydetmek için bir klasör seç.",
+            "Projeyi kaydetmek için bir klasör seçin.",
         ),
         Template::Course => tr(
             "Press Play, collect the coins with the arrow keys and reach the green gate.",
-            "Oynat’a bas, yön tuşlarıyla altınları topla ve yeşil kapıya ulaş.",
+            "Oynat’a basın, yön tuşlarıyla altınları toplayın ve yeşil kapıya ulaşın.",
         ),
         Template::Empty => tr(
             "Add your first object in the editor.",
-            "Boş sahneye ilk nesneni editörden ekleyebilirsin.",
+            "Boş sahneye ilk nesnenizi editörden ekleyebilirsiniz.",
         ),
         Template::Pine => tr(
             "Edit the tent, the trees and the campfire in the scene.",
-            "Çadırı, ağaçları ve kamp ateşini sahnede düzenleyebilirsin.",
+            "Çadırı, ağaçları ve kamp ateşini sahnede düzenleyebilirsiniz.",
         ),
     };
     let valid = !form.name.trim().is_empty() && !form.location.folder.trim().is_empty();
@@ -854,7 +854,7 @@ fn open(ui: &mut Ui, path: &mut Location, id: Option<Uuid>, v: &View) -> Option<
     ui.label(
         RichText::new(tr(
             "Choose the folder that contains scene.json, or enter the full path of that file.",
-            "scene.json dosyasını içeren klasörü seç veya dosyanın tam yolunu gir.",
+            "scene.json dosyasını içeren klasörü seçin veya dosyanın tam yolunu girin.",
         ))
         .size(15.)
         .color(theme().mid),
@@ -867,7 +867,7 @@ fn open(ui: &mut Ui, path: &mut Location, id: Option<Uuid>, v: &View) -> Option<
         false,
         tr(
             "The project will be added to My projects.",
-            "Açtığın proje Projelerim listesine eklenir.",
+            "Açtığınız proje Projelerim listesine eklenir.",
         ),
         tr("Open the project", "Projeyi aç"),
         Icon::Folder,
@@ -1022,7 +1022,7 @@ fn recent(
         search.clear();
         ui.weak(tr(
             "No projects yet. Choose a template to start.",
-            "Henüz proje yok. Bir şablon seçerek başlayabilirsin.",
+            "Henüz proje yok. Bir şablon seçerek başlayabilirsiniz.",
         ));
         return None;
     }
@@ -1202,7 +1202,7 @@ fn recent(
     if !found {
         ui.weak(tr(
             "No project matches your search.",
-            "Aramanla eşleşen proje yok.",
+            "Aramanızla eşleşen proje yok.",
         ));
     }
     command

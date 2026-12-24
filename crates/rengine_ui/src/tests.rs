@@ -869,10 +869,10 @@ fn guide_keeps_instructions_and_connections_visible() {
             );
         }
         for (english, local) in [
-            ("Welcome to REngine", "REngine’e hoş geldin"),
+            ("Welcome to REngine", "REngine’e hoş geldiniz"),
             ("Start with a course", "Parkurla başla"),
             ("First steps", "İlk adımlar"),
-            ("Save and continue", "Kaydet ve devam et"),
+            ("Save and continue", "Kaydedin ve devam edin"),
             ("Connect AI account", "AI hesabı bağla"),
             ("Connect Meshy", "Meshy’yi bağla"),
         ] {

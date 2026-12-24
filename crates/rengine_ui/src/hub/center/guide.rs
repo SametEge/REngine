@@ -48,7 +48,7 @@ impl Panels {
                             ui.label(
                                 RichText::new(tr(
                                     "You can also connect them later under Settings › Accounts.",
-                                    "Daha sonra Ayarlar › Hesaplar bölümünden de bağlanabilirsin.",
+                                    "Daha sonra Ayarlar › Hesaplar bölümünden de bağlanabilirsiniz.",
                                 ))
                                 .color(theme().mid),
                             );
@@ -83,7 +83,7 @@ fn banner(ui: &mut Ui, art: Option<&TextureHandle>, compact: bool, ready: bool) 
     let copy = p.layout(
         tr(
             "Make your first 3D game from the “Collect and finish” template. It works offline, without an account.",
-            "“Topla ve bitir” şablonuyla ilk 3B oyununu yap. Hesap açmadan çevrimdışı çalışabilirsin.",
+            "“Topla ve bitir” şablonuyla ilk 3B oyununuzu yapın. Hesap açmadan çevrimdışı çalışabilirsiniz.",
         )
         .into(),
         FontId::proportional(if narrow { 14. } else { 16. }),
@@ -96,7 +96,7 @@ fn banner(ui: &mut Ui, art: Option<&TextureHandle>, compact: bool, ready: bool) 
     heading(
         ui,
         pos2(left, top + title_size / 2.),
-        tr("Welcome to REngine", "REngine’e hoş geldin"),
+        tr("Welcome to REngine", "REngine’e hoş geldiniz"),
         title_size,
     );
     let text = pos2(left, top + title_size + gap);
@@ -126,37 +126,37 @@ fn steps(ui: &mut Ui, compact: bool, settings: &crate::UserSettings) {
     let mut previous = None;
     for (i, (title, detail)) in [
         (
-            tr("Create your project", "Projeni oluştur"),
+            tr("Create your project", "Projenizi oluşturun"),
             tr(
                 "Name it, choose the number of coins and press “Create project”.",
-                "Projeye ad ver, altın sayısını seç ve “Proje oluştur” düğmesine bas.",
+                "Projeye ad verin, altın sayısını seçin ve “Proje oluştur” düğmesine basın.",
             ),
         ),
         (
-            tr("Edit the scene", "Sahneyi düzenle"),
+            tr("Edit the scene", "Sahneyi düzenleyin"),
             tr(
                 "Select a coin. Change its position and color in the panel on the right.",
-                "Bir altın seç. Sağdaki panelden konumunu ve rengini değiştir.",
+                "Bir altın seçin. Sağdaki panelden konumunu ve rengini değiştirin.",
             ),
         ),
         (
-            tr("Try the game", "Oyunu dene"),
+            tr("Try the game", "Oyunu deneyin"),
             tr(
                 "Press “Play”. Collect the coins with the arrow keys and reach the green gate.",
-                "“Oynat” düğmesine bas. Yön tuşlarıyla altınları topla ve yeşil kapıya ulaş.",
+                "“Oynat” düğmesine basın. Yön tuşlarıyla altınları toplayın ve yeşil kapıya ulaşın.",
             ),
         ),
         (
-            tr("Save and continue", "Kaydet ve devam et"),
+            tr("Save and continue", "Kaydedin ve devam edin"),
             if settings.shortcuts {
                 tr(
                     "Return to the editor with Esc and save with Ctrl+S. Open the project again from “My projects”.",
-                    "Esc ile editöre dön, Ctrl+S ile kaydet. Projeni “Projelerim” listesinden tekrar açabilirsin.",
+                    "Esc ile editöre dönün, Ctrl+S ile kaydedin. Projenizi “Projelerim” listesinden tekrar açabilirsiniz.",
                 )
             } else {
                 tr(
                     "Return to the editor with Esc and press “Save”. The project stays in “My projects”.",
-                    "Esc ile editöre dön ve “Kaydet” düğmesine bas. Projen “Projelerim” listesinde yer alır.",
+                    "Esc ile editöre dönün ve “Kaydet” düğmesine basın. Projeniz “Projelerim” listesinde yer alır.",
                 )
             },
         ),

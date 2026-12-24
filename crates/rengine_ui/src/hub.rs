@@ -278,13 +278,13 @@ impl Panels {
             && programs.is_none();
         let cards = [
             (
-                tr("AI chat", "AI sohbeti"),
+                tr("AI chat", "YZ sohbeti"),
                 if guide {
-                    tr("Chat inside REngine.", "REngine içinde sohbet et.")
+                    tr("Chat inside REngine.", "REngine içinde sohbet edin.")
                 } else {
                     tr(
                         "Ask about the scene and review proposed changes.",
-                        "Sahnenle ilgili soru sor veya bir değişiklik iste. Öneriyi inceleyip uygula.",
+                        "Sahnenizle ilgili soru sorun veya bir değişiklik isteyin. Öneriyi inceleyip uygulayın.",
                     )
                 },
                 tr(
@@ -306,16 +306,16 @@ impl Panels {
                 } else {
                     tr(
                         "Work in the open project from Claude Code, Codex, Cursor or Antigravity.",
-                        "Açık projede kendi Claude Code, Codex, Cursor veya Antigravity sohbetinle çalış.",
+                        "Açık projede kendi Claude Code, Codex, Cursor veya Antigravity sohbetinizle çalışın.",
                     )
                 },
                 tr(
                     "Adds a skill and a local connection. No account needed, you approve every change.",
-                    "Bir skill ve yerel bağlantı ekler. Hesap gerekmez, her değişikliği sen onaylarsın.",
+                    "Bir beceri ve yerel bağlantı ekler. Hesap gerekmez, her değişikliği siz onaylarsınız.",
                 ),
                 programs.clone(),
                 if programs.is_some() {
-                    tr("Manage skill", "Skill’i yönet")
+                    tr("Manage AI programs", "YZ programlarını yönet")
                 } else {
                     tr("Connect skill", "Skill bağla")
                 },
@@ -326,17 +326,17 @@ impl Panels {
                 if guide {
                     tr(
                         "Generate 3D models. May use credits.",
-                        "3B model üret. Kredi kullanabilir.",
+                        "3B model üretin. Kredi kullanabilir.",
                     )
                 } else {
                     tr(
                         "Describe a 3D object or character to generate it. Generation may use credits.",
-                        "Bir nesneyi veya karakteri tarif et, Meshy 3B modelini oluştursun. Üretim kredi kullanabilir.",
+                        "Bir nesneyi veya karakteri tarif edin, Meshy 3B modelini oluştursun. Üretim kredi kullanabilir.",
                     )
                 },
                 tr(
                     "Authorize on Meshy’s website. No API key required.",
-                    "Meshy sitesinde izin ver. API anahtarı gerekmez.",
+                    "Meshy sitesinde izin verin. API anahtarı gerekmez.",
                 ),
                 if v.meshy.is_some() {
                     Some(tr("Connected", "Bağlı").to_owned())
@@ -479,7 +479,7 @@ impl Panels {
                             );
                             ui.weak(tr(
                                 "If you leave without saving, you lose every edit since the last save.",
-                                "Kaydetmeden çıkarsan son kayıttan sonraki düzenlemeleri kaybedersin.",
+                                "Kaydetmeden çıkarsanız son kayıttan sonraki düzenlemeleri kaybedersiniz.",
                             ));
                         }
                         if guests > 0 {

@@ -122,11 +122,11 @@ impl SetupError {
                 "Bu bilgisayar REngine'i çizemiyor",
             ),
             Self::Space(_) => ("Not enough space", "Yeterli yer yok"),
-            Self::Folder(..) => ("Choose another folder", "Başka bir klasör seç"),
+            Self::Folder(..) => ("Choose another folder", "Başka bir klasör seçin"),
             Self::Denied(_) => ("Windows refused access", "Windows erişime izin vermedi"),
             Self::Foreign(_) => (
                 "Start Setup in another folder",
-                "Kurulumu başka bir klasörde başlat",
+                "Kurulumu başka bir klasörde başlatın",
             ),
             Self::Empty | Self::Damaged(_) => {
                 ("This Setup file is incomplete", "Bu kurulum dosyası eksik")
@@ -158,8 +158,8 @@ impl SetupError {
             Self::InUse(names) if names.iter().any(|n| n == EDITOR) => pick(
                 "Save your work in REngine and close it. Then try again. \
                  Setup never closes it for you, so nothing unsaved is lost.",
-                "REngine'de işini kaydet ve programı kapat, sonra yeniden dene. \
-                 Kaydedilmemiş işin kaybolmasın diye kurulum onu kendisi kapatmaz.",
+                "REngine'de işinizi kaydedin ve programı kapatın, sonra yeniden deneyin. \
+                 Kaydedilmemiş işiniz kaybolmasın diye kurulum onu kendisi kapatmaz.",
             ),
             Self::InUse(names) => {
                 let names = names.join(", ");
@@ -168,13 +168,15 @@ impl SetupError {
                         format!("Close the program that uses these files, then try again: {names}")
                     }
                     Language::Turkish => {
-                        format!("Şu dosyaları kullanan programı kapat ve yeniden dene: {names}")
+                        format!(
+                            "Şu dosyaları kullanan programı kapatın ve yeniden deneyin: {names}"
+                        )
                     }
                 }
             }
             Self::Busy => pick(
                 "Finish or close the other Setup window first.",
-                "Önce diğer kurulum penceresini bitir ya da kapat.",
+                "Önce diğer kurulum penceresini bitirin ya da kapatın.",
             ),
             Self::Newer(version) => match language {
                 Language::English => format!(
@@ -182,7 +184,7 @@ impl SetupError {
                      one, because the older one may not open your newest projects."
                 ),
                 Language::Turkish => format!(
-                    "Bilgisayarında {version} sürümü var. Eski sürüm yeni projelerini \
+                    "Bilgisayarınızda {version} sürümü var. Eski sürüm yeni projelerinizi \
                      açamayabileceği için kurulum onu daha eskisiyle değiştirmez."
                 ),
             },
@@ -192,13 +194,13 @@ impl SetupError {
             ),
             Self::Damaged(_) => pick(
                 "Download it again. Nothing was changed on this computer.",
-                "Dosyayı yeniden indir. Bu bilgisayarda hiçbir şey değişmedi.",
+                "Dosyayı yeniden indirin. Bu bilgisayarda hiçbir şey değişmedi.",
             ),
             Self::Folder(problem, folder) => {
                 let reason = match problem {
                     FolderProblem::Place => language.pick(
                         "Choose a folder on a drive of this computer.",
-                        "Bu bilgisayardaki bir sürücüden klasör seç.",
+                        "Bu bilgisayardaki bir sürücüden klasör seçin.",
                     ),
                     FolderProblem::Windows => language.pick(
                         "This folder belongs to Windows.",
@@ -207,7 +209,7 @@ impl SetupError {
                     FolderProblem::Data => language.pick(
                         "REngine keeps your settings and projects there, so the program needs \
                          another place.",
-                        "REngine ayarlarını ve projelerini burada tutuyor. Program için başka \
+                        "REngine ayarlarınızı ve projelerinizi burada tutuyor. Program için başka \
                          bir yer gerekli.",
                     ),
                     FolderProblem::Occupied => language.pick(
@@ -223,7 +225,10 @@ impl SetupError {
                     size(*needed)
                 ),
                 Language::Turkish => {
-                    format!("Sürücüde en az {} yer aç ve yeniden dene.", size(*needed))
+                    format!(
+                        "Sürücüde en az {} yer açın ve yeniden deneyin.",
+                        size(*needed)
+                    )
                 }
             },
             Self::Denied(path) => match language {
@@ -234,7 +239,7 @@ impl SetupError {
                 ),
                 Language::Turkish => format!(
                     "Kurulumun bu dosyayı ya da klasörü değiştirme izni yok. Onu kullanıyor \
-                     olabilecek programları kapat ve yeniden dene:\n{}",
+                     olabilecek programları kapatın ve yeniden deneyin:\n{}",
                     path.display()
                 ),
             },
@@ -248,20 +253,20 @@ impl SetupError {
                 Language::Turkish => format!(
                     "Kurulumun yanındaki bu dosya Windows'un bir parçasıyla aynı adı taşıyor. \
                      Gerçeğinin yerine çalışabileceği için kurulum burada duruyor:\n{}\nKurulum \
-                     dosyasını boş bir klasöre taşı ve orada başlat.",
+                     dosyasını boş bir klasöre taşıyın ve orada başlatın.",
                     library.display()
                 ),
             },
             Self::Old(_) => pick(
                 "REngine needs Windows 10 version 1809 or newer. Update Windows first.",
                 "REngine için Windows 10 sürüm 1809 veya daha yenisi gerekli. Önce Windows'u \
-                 güncelle.",
+                 güncelleyin.",
             ),
             Self::Graphics => pick(
                 "No graphics card or driver was found that can draw the editor. Update the \
                  graphics driver first. You can also install anyway.",
                 "Editörü çizebilen bir ekran kartı ya da sürücü bulunamadı. Önce ekran kartı \
-                 sürücünü güncelle. İstersen yine de kurabilirsin.",
+                 sürücünüzü güncelleyin. İsterseniz yine de kurabilirsiniz.",
             ),
             Self::Missing => pick("There is nothing to remove.", "Kaldırılacak bir şey yok."),
             Self::File(path, error) => match language {
@@ -270,7 +275,7 @@ impl SetupError {
                     path.display()
                 ),
                 Language::Turkish => format!(
-                    "Onu kullanıyor olabilecek programları kapat ve yeniden dene:\n{}\n{error}",
+                    "Onu kullanıyor olabilecek programları kapatın ve yeniden deneyin:\n{}\n{error}",
                     path.display()
                 ),
             },
@@ -280,7 +285,7 @@ impl SetupError {
                     path.display()
                 ),
                 Language::Turkish => format!(
-                    "Kurulumu yeniden aç ve “Onar” seçeneğini kullan.\n{}\n{error}",
+                    "Kurulumu yeniden açın ve “Onar” seçeneğini kullanın.\n{}\n{error}",
                     path.display()
                 ),
             },
@@ -300,7 +305,7 @@ impl SetupError {
                 ),
                 Language::Turkish => format!(
                     "{}\nEski dosyalar burada duruyor:\n{}\nREngine'i onarmak için kurulumu \
-                     yeniden çalıştır.",
+                     yeniden çalıştırın.",
                     reason.message(language),
                     folder.display()
                 ),
@@ -343,7 +348,7 @@ impl Note {
             ),
             Self::UnknownGraphics => pick(
                 "The graphics card gave no answer. If REngine does not open, update its driver.",
-                "Ekran kartı yanıt vermedi. REngine açılmazsa sürücüsünü güncelle.",
+                "Ekran kartı yanıt vermedi. REngine açılmazsa sürücüsünü güncelleyin.",
             ),
             Self::StartMenu => pick(
                 "The Start menu shortcut could not be created.",
