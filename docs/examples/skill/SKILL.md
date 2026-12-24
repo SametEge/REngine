@@ -41,11 +41,11 @@ Build a small camp that looks inviting from every side: a fire in the middle, se
 | Tree trunk | 3 | cylinder | 0.35, 1.6, 0.35 | 3.8 from the middle on one side, 35 degrees apart | 0.14, 0.06, 0.03 |
 | Tree crown | 3 | cone | 2.2, 3, 2.2 | above its trunk, middle 2.8 above the clearing | 0.04, 0.16, 0.06 |
 
-Three rotations let the firewood lie on the clearing and cross in the middle:
+Three rotations let the firewood lie on the clearing and cross in the middle. Copy all six decimals, the editor refuses a rotation that is rounded more:
 
-- 0, 0, 0.70711, 0.70711
-- 0.35355, 0.35355, 0.61237, 0.61237
-- 0.61237, 0.61237, 0.35355, 0.35355
+- 0, 0, 0.707107, 0.707107
+- 0.353553, 0.353553, 0.612372, 0.612372
+- 0.612372, 0.612372, 0.353553, 0.353553
 
 Give every part a clear name, for example "Camp stone 1" or "Camp seat 2".
 
