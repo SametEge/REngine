@@ -3,10 +3,13 @@
 //! visit. Nothing about the project or the people is readable before that.
 
 use std::{
+    future::poll_fn,
+    pin::{Pin, pin},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
+    task::Poll,
     time::Duration,
 };
 
@@ -15,6 +18,7 @@ use snow::{Builder, HandshakeState, StatelessTransportState};
 use thiserror::Error;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    task::{unconstrained, yield_now},
     time::timeout,
 };
 
@@ -269,9 +273,14 @@ impl<R: AsyncRead + Unpin> Receiver<R> {
     /// Wait for the next item. Dropping the future in between makes the stream unusable.
     pub async fn next(&mut self) -> Result<Packet, WireError> {
         loop {
-            let sealed = timeout(self.silence, self.sealed())
-                .await
-                .map_err(|_| WireError::Closed)??;
+            let silence = self.silence;
+            let sealed = {
+                let mut packet = pin!(self.sealed());
+                match timeout(silence, &mut packet).await {
+                    Ok(sealed) => sealed,
+                    Err(_) => look_again(packet).await,
+                }?
+            };
             let mut open = vec![0; sealed.len()];
             let len = self
                 .state
@@ -309,6 +318,25 @@ impl<R: AsyncRead + Unpin> Receiver<R> {
             }
         }
     }
+}
+
+/// How often to look again at a connection that seems silent.
+const LAST_LOOKS: usize = 3;
+
+/// The time is over, but perhaps only this computer had no time to listen, for example while
+/// it sent a very long message. What arrived in the meantime is no silence, so let the
+/// runtime notice it before the connection counts as lost.
+async fn look_again<T>(
+    mut packet: Pin<&mut impl Future<Output = Result<T, WireError>>>,
+) -> Result<T, WireError> {
+    for _ in 0..LAST_LOOKS {
+        yield_now().await;
+        let look = poll_fn(|cx| Poll::Ready(packet.as_mut().poll(cx)));
+        if let Poll::Ready(arrived) = unconstrained(look).await {
+            return arrived;
+        }
+    }
+    Err(WireError::Closed)
 }
 
 /// Sending half.
@@ -391,6 +419,10 @@ pub fn encode(message: &impl Serialize) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::task::Context;
+
+    use tokio::io::ReadBuf;
+
     use super::*;
     use crate::message::{MAX_MESSAGE, Request};
 
@@ -439,6 +471,46 @@ mod tests {
             .enable_all()
             .build()?
             .block_on(test)
+    }
+
+    /// A connection of a computer that is too busy to notice at once what arrived.
+    struct Late<S> {
+        stream: S,
+        looks: usize,
+    }
+
+    impl<S: AsyncRead + Unpin> AsyncRead for Late<S> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            context: &mut Context<'_>,
+            data: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            if self.looks > 0 {
+                self.looks -= 1;
+                return Poll::Pending;
+            }
+            Pin::new(&mut self.stream).poll_read(context, data)
+        }
+    }
+
+    #[test]
+    fn what_arrived_while_the_computer_was_busy_is_no_silence() -> Outcome {
+        run(async {
+            let ((from_room, _w), (_r, mut room)) = pair().await?;
+            room.message(b"alive").await?;
+            // The first look and the one at the end of the time see nothing, like all but the
+            // last of those that follow.
+            let stream = Late {
+                stream: from_room.stream,
+                looks: 1 + LAST_LOOKS,
+            };
+            let mut busy = Receiver::new(stream, from_room.state, from_room.limit);
+            busy.silence = Duration::from_millis(20);
+            assert_eq!(busy.next().await?, Packet::Message(b"alive".to_vec()));
+            // Now nothing comes any more.
+            assert!(matches!(busy.next().await, Err(WireError::Closed)));
+            Ok(())
+        })
     }
 
     #[test]
