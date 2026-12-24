@@ -462,7 +462,7 @@ fn goal(view: &View) -> Option<f32> {
     let limit = view.settings.limit.map(u32::from);
     let screen = view.screen.filter(|_| view.settings.vsync);
     let rate = limit.into_iter().chain(screen).min()?;
-    (rate > 0).then(|| 1000. / rate as f32)
+    (rate > 0).then_some(1000. / rate as f32)
 }
 
 /// Times of the last frames as a line. Peaks are the frames that a person feels.

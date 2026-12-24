@@ -106,7 +106,7 @@ fn ms(time: Duration) -> f32 {
 
 fn mean(values: impl Iterator<Item = f32>) -> Option<f32> {
     let (sum, count) = values.fold((0., 0.), |(sum, count), v| (sum + v, count + 1.));
-    (count > 0.).then(|| sum / count)
+    (count > 0.).then_some(sum / count)
 }
 
 fn work(frames: &[&Frame]) -> Option<Work> {
