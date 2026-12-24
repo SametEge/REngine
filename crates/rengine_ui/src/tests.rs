@@ -34,6 +34,20 @@ fn kanat_icon_is_transparent_and_theme_text_is_legible() -> Result<(), &'static 
     ] {
         assert!((luminance(light) + 0.05) / (luminance(dark) + 0.05) >= 4.5);
     }
+    // A box that is not ticked must still look like a box, and its tick must stand out.
+    for high_contrast in [false, true] {
+        let ctx = Context::default();
+        configure(&ctx, high_contrast);
+        let visuals = ctx.style().visuals.clone();
+        let idle = visuals.widgets.inactive;
+        for (light, dark) in [
+            (idle.bg_fill, visuals.panel_fill),
+            (idle.fg_stroke.color, idle.bg_fill),
+        ] {
+            let contrast = (luminance(light) + 0.05) / (luminance(dark) + 0.05);
+            assert!(contrast >= 3., "{high_contrast} {light:?} {contrast}");
+        }
+    }
     Ok(())
 }
 
@@ -256,6 +270,25 @@ fn edit_and_play_controls_emit_commands_without_mutating_the_project()
     app.frame(vec![]);
     assert_eq!(app.click(pos2(472., 27.)).actions, [Action::TogglePlay]);
     assert_eq!(initial, app.scene);
+    Ok(())
+}
+
+#[test]
+fn the_search_field_of_the_inspector_stays_inside_its_panel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = Harness::default();
+    let batch: OpBatch =
+        serde_json::from_str(include_str!("../../../docs/examples/op-batch.json"))?;
+    app.scene.apply(&batch)?;
+    app.frame(vec![]);
+    let border = app.frame(vec![]).viewport.rect.right();
+    let mut hints = app
+        .labels
+        .iter()
+        .filter(|(label, _)| label == "Search properties");
+    let (_, hint) = hints.next().ok_or("no field")?;
+    // The text begins 8 points inside the field, like every text of the panel 12 points inside.
+    assert!(hint.left() >= border + 20., "{hint:?} {border}");
     Ok(())
 }
 

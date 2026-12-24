@@ -1165,8 +1165,8 @@ fn viewport(
     };
     let hints = if !model.home.missing.is_empty() {
         tr(
-            "Missing 3D asset · Restore the GLB file of the red box in the assets folder.",
-            "Eksik 3B varlık · Kırmızı kutunun GLB dosyasını assets klasörüne geri yükleyin.",
+            "Missing 3D asset · Restore the model file of the red box in the assets folder.",
+            "Eksik 3B varlık · Kırmızı kutunun model dosyasını assets klasörüne geri yükleyin.",
         )
     } else {
         hints

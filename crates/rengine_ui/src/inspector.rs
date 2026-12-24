@@ -111,11 +111,16 @@ pub(crate) fn show(ui: &mut Ui, model: &PanelModel<'_>, out: &mut Vec<Action>) {
             let mut query = ui
                 .data_mut(|s| s.get_temp::<String>(key))
                 .unwrap_or_default();
-            ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .margin(egui::Margin::symmetric(8, 5))
-                    .hint_text(tr("Search properties", "Özellik ara")),
-            );
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(12, 0))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .margin(egui::Margin::symmetric(8, 5))
+                            .desired_width(f32::INFINITY)
+                            .hint_text(tr("Search properties", "Özellik ara")),
+                    )
+                });
             ui.data_mut(|s| s.insert_temp(key, query.clone()));
             let enabled = !model.read_only() && !entity.components.locked;
             ui.add_enabled_ui(enabled, |ui| {
@@ -126,8 +131,8 @@ pub(crate) fn show(ui: &mut Ui, model: &PanelModel<'_>, out: &mut Vec<Action>) {
                     ui.colored_label(
                         RED,
                         tr(
-                            "This asset is missing or damaged. Restore its GLB file in the assets folder.",
-                            "Varlık eksik veya bozuk. assets klasöründeki GLB dosyasını geri yükleyin.",
+                            "This asset is missing or damaged. Restore its model file in the assets folder.",
+                            "Varlık eksik veya bozuk. assets klasöründeki model dosyasını geri yükleyin.",
                         ),
                     );
                 }

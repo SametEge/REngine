@@ -27,6 +27,8 @@ pub(crate) const BORDER: Color32 = Color32::from_rgb(43, 57, 83);
 pub(crate) const HOVER: Color32 = Color32::from_rgb(36, 50, 78);
 pub(crate) const ACTIVE: Color32 = Color32::from_rgb(24, 61, 89);
 pub(crate) const FIELD: Color32 = Color32::from_rgb(57, 74, 107);
+/// Boxes to tick, round choices and the rail of a slider, three times as bright as the panel.
+pub(crate) const MARK: Color32 = Color32::from_rgb(88, 108, 146);
 
 /// Shared by custom-painted chrome and standard egui widgets. Keep semantic
 /// accents identical so the editor's selection and axis colors remain familiar.
@@ -117,6 +119,8 @@ pub(crate) fn configure(ctx: &egui::Context, high_contrast: bool) {
         style.corner_radius = 6.into();
         style.expansion = 0.;
     }
+    // Buttons and menus paint the weak fill, so only these small controls change.
+    v.widgets.inactive.bg_fill = if high_contrast { theme.border } else { MARK };
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = vec2(6., 6.);
