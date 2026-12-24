@@ -10,7 +10,7 @@ In a room several people work on the same project at the same time, and everybod
 - The room runs on the computer of the person who opened it. REngine must stay open there.
 - The computers are in the same network, for example in the same home. For friends somewhere else read [Friends in another network](#friends-in-another-network).
 
-Nobody has tried a room with two real computers yet, neither in one home nor over the internet. So far two editors worked together on one computer in automatic tests, also after a lost connection. Try a room with a copy of your project first.
+Nobody has tried a room with two real computers yet, neither in one home nor over the internet. So far two editors worked together on one computer, in automatic tests and in two real windows, also after a lost connection. Try a room with a copy of your project first.
 
 ## Open a room
 

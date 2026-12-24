@@ -10,7 +10,7 @@ Odada birkaç kişi aynı projede aynı anda çalışır, herkes diğerlerinin d
 - Oda, onu açan kişinin bilgisayarında çalışır. REngine orada açık kalmalı.
 - Bilgisayarlar aynı ağda olmalı, örneğin aynı evde. Başka yerdeki arkadaşların için [Başka ağdaki arkadaşlar](#başka-ağdaki-arkadaşlar) bölümünü oku.
 
-İki gerçek bilgisayarla henüz kimse oda denemedi, ne aynı evde ne de internet üzerinden. Şimdiye kadar yalnızca otomatik testlerde, tek bilgisayardaki iki editör birlikte çalıştı. Bağlantının kopması da böyle denendi. Odayı önce projenin bir kopyasıyla dene.
+İki gerçek bilgisayarla henüz kimse oda denemedi, ne aynı evde ne de internet üzerinden. Şimdiye kadar tek bilgisayardaki iki editör birlikte çalıştı: otomatik testlerde ve iki gerçek pencerede. Bağlantının kopması da böyle denendi. Odayı önce projenin bir kopyasıyla dene.
 
 ## Oda aç
 

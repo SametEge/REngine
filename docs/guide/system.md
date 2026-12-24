@@ -15,7 +15,7 @@ This page says which computer you need, what was really tried and what does not 
 | Graphics | A card or built-in graphics with DirectX 12 or Vulkan | GeForce RTX 5070, and the Radeon graphics inside the processor |
 | Memory (RAM) | Nobody measured the smallest amount | 16 GB |
 | Free space | About 90 MB, and room for your games | A normal drive with much more space |
-| Screen | The window needs at least 900 × 540 pixels, with a Windows scale of 100% | This size was only checked in pictures of the window |
+| Screen | The window needs at least 900 × 540 pixels, with a Windows scale of 100% | Windows from 900 pixels wide. The smallest height was only checked in pictures |
 | Internet | Not for building, playing and exporting. You need it for AI accounts, for Meshy (a service that makes 3D models) and for friends in another network. | Building and exporting without an account |
 
 You do not have to install anything else. Two extras need their own program: the Blender tools need Blender 4.2 or newer, and **Sign in with ChatGPT** needs the Codex program.
@@ -67,7 +67,7 @@ This is the whole list. The first table is the most important one. The exact lim
 | --- | --- | --- |
 | REngine has no digital signature. | Windows does not know who made it and shows a warning. With Smart App Control it may not start at all. | [Check the file](../../README.md#check-the-download). Then choose **More info** and **Run anyway**. Do not switch off a protection for REngine. |
 | Nobody tried it on a fresh Windows. | Setup and exported games only ran on the computer on which REngine is made. Something could be missing on yours. | [Tell us](https://github.com/SametEge/REngine/issues/new/choose) if it does not start. |
-| Nobody tried a room with two real computers. | Only a test program tried it, with two editors on one computer. | Keep a copy of your project folder until you have seen that it works. |
+| Nobody tried a room with two real computers. | So far two editors in two windows on one computer worked together. | Keep a copy of your project folder until you have seen that it works. |
 | Nobody tried separate AMD cards or Intel graphics. | They should work with DirectX 12 or Vulkan, but there is no proof. | If the picture looks wrong, choose another **Interface** under **Settings** › **Graphics**. |
 | Nobody tried a computer with an ARM processor. | Windows 11 can run many programs for Intel and AMD there. Nobody knows whether REngine works too. | Use a computer with an Intel or AMD processor. |
 | There is nothing for macOS and Linux. | Nobody built or started REngine there. | Use a computer with Windows. |

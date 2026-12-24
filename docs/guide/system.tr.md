@@ -15,7 +15,7 @@ Burada “denendi” sözü, gerçek bir bilgisayarda çalıştığı anlamına 
 | Ekran kartı | DirectX 12 veya Vulkan destekleyen bir kart. İşlemcinin içindeki grafik birimi de olur. | GeForce RTX 5070 ve işlemcinin içindeki Radeon |
 | Bellek (RAM) | En az ne kadar gerektiğini kimse ölçmedi | 16 GB |
 | Boş yer | Yaklaşık 90 MB, bir de oyunların için yer | Çok daha fazla boş yeri olan sıradan bir disk |
-| Ekran | Pencere en az 900 × 540 piksel ister, Windows ölçeği %100 iken | Bu boyuta yalnızca pencerenin resimlerinde bakıldı |
+| Ekran | Pencere en az 900 × 540 piksel ister, Windows ölçeği %100 iken | Genişliği 900 pikselden başlayan pencereler. En küçük yüksekliğe yalnızca resimlerde bakıldı |
 | İnternet | Oyun yapmak, oynamak ve dışa aktarmak için gerekmez. Yapay zekâ (YZ) hesapları, 3B model yapan Meshy hizmeti ve başka bir ağdaki arkadaşların için gerekir. | Hesap olmadan oyun yapmak ve dışa aktarmak |
 
 Başka bir şey kurman gerekmez. Yalnızca iki ek özellik kendi programını ister: Blender araçları için Blender 4.2 veya daha yenisi, **ChatGPT ile giriş yap** için de Codex programı gerekir.
@@ -55,7 +55,7 @@ REngine 2.988 nesne için kaliteye göre 50 ile 241 MB arasında ekran kartı be
 
 Bu görüntüleri bir test programı pencere açmadan çizdi. Bütün panelleriyle editörün hızı ölçülmedi. Kendi bilgisayarındaki sayılar **Ayarlar** › **Grafik** sayfasında yazar. Ayarları sağ üstteki dişliyle açarsın. Sayıları çalışırken de görmek için **Ölçümleri 3B görünümde göster** seçeneğini aç.
 
-![Ayarlar içindeki Grafik sayfası: ekran kartları, kalite ve ölçülen sayılar](../images/graphics.jpg)
+![Ayarlar içindeki Grafik sayfası: kullanılan ekran kartı, kalite ve ölçülen sayılar](../images/graphics.jpg)
 
 ## Bilinen sınırlar
 
@@ -67,7 +67,7 @@ Listenin tamamı bu. En önemlisi ilk tablodur. Becerilerin ve odaların kesin s
 | --- | --- | --- |
 | REngine'in dijital imzası yok. | Windows onu kimin yaptığını bilmez ve bir uyarı gösterir. Akıllı Uygulama Denetimi açıksa program hiç açılmayabilir. | [Dosyayı denetle](../../README.tr.md#dosyayı-denetle). Sonra **Ek bilgi**'yi ve **Yine de çalıştır**'ı seç. REngine için hiçbir korumayı kapatma. |
 | Kimse yeni kurulmuş bir Windows'ta denemedi. | Kurulum ve dışa aktarılan oyunlar yalnızca REngine'in yapıldığı bilgisayarda çalıştı. Seninkinde bir şey eksik olabilir. | Açılmazsa [bize yaz](https://github.com/SametEge/REngine/issues/new/choose). |
-| Kimse iki gerçek bilgisayar arasında oda denemedi. | Bunu yalnızca bir test programı denedi, hem de tek bilgisayardaki iki editörle. | Çalıştığını görene kadar proje klasörünün bir kopyasını sakla. |
+| Kimse iki gerçek bilgisayar arasında oda denemedi. | Şimdiye kadar tek bir bilgisayardaki iki pencerede iki editör birlikte çalıştı. | Çalıştığını görene kadar proje klasörünün bir kopyasını sakla. |
 | Kimse ayrı bir AMD kartını veya Intel'in grafik birimlerini denemedi. | DirectX 12 veya Vulkan ile çalışmaları gerekir ama bunun kanıtı yok. | Görüntü bozuksa **Ayarlar** › **Grafik** sayfasında başka bir **Grafik arabirimi** seç. |
 | Kimse ARM işlemcili bir bilgisayarda denemedi. | Windows 11 orada Intel ve AMD programlarını çalıştırabilir. REngine'in çalışıp çalışmadığı bilinmiyor. | Intel veya AMD işlemcili bir bilgisayar kullan. |
 | macOS ve Linux sürümü yok. | Orada REngine'i kimse derlemedi ve açmadı. | Windows yüklü bir bilgisayar kullan. |
