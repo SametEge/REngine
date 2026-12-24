@@ -98,6 +98,15 @@ fn deliver(owner: &mut Friend, friend: &mut Friend, info: FileInfo, data: &[u8])
     })
 }
 
+/// Close the room and wait until everybody has heard of it. Before that, "live" still means the old
+/// connection, and a request goes down with it.
+fn shut(party: &mut Party, people: &mut [&mut Friend]) -> Outcome {
+    party.close()?;
+    wait("the end of the room", people, |f| {
+        f.iter().all(|person| !person.live())
+    })
+}
+
 /// Someone downloads a file of the room and gets exactly the announced bytes.
 fn receive(friend: &mut Friend, info: FileInfo, data: &[u8]) -> Outcome {
     friend.seat.fetch(info);
@@ -504,7 +513,7 @@ fn a_file_that_got_lost_while_the_room_was_closed_can_be_sent_again() -> Outcome
         deliver(&mut deniz, &mut owner, info, &data)?;
         all.push((info, data));
     }
-    party.close()?;
+    shut(&mut party, &mut [&mut owner, &mut deniz])?;
     // Somebody cleaned up by hand, and another file is only half there.
     let folder = party.folder().join("files");
     fs::remove_file(folder.join(hex(&all[0].0.digest)))?;
@@ -810,7 +819,7 @@ fn unused_files_make_room_for_new_ones_and_used_files_stay() -> Outcome {
     assert_eq!(owner.seat.files().len(), MAX_FILE_COUNT);
 
     // Another day. Nobody used the other files in the meantime.
-    party.close()?;
+    shut(&mut party, &mut [&mut owner, &mut deniz])?;
     party.reopen()?;
     owner.seat.hurry();
     deniz.seat.hurry();
@@ -909,7 +918,7 @@ fn unfinished_files_of_the_past_do_not_fill_the_disk() -> Outcome {
         all.filter(|n| unfinished(&files, &[*n; 32]).exists())
             .collect()
     };
-    party.close()?;
+    shut(&mut party, &mut [&mut owner])?;
     forget(0..6)?;
     party.reopen()?;
     assert_eq!(left(), [2, 3, 4, 5]);
