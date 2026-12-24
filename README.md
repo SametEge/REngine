@@ -140,7 +140,7 @@ cargo test --locked -p rengine_assets -p rengine_runtime -- --ignored --nocaptur
 | Scene replay | Read the [gate example](docs/examples/op-batch.json) and run `cargo test -p rengine_core --test replay` to check replay, stale revisions and rollback. |
 | Simulation and assets | Run `cargo test -p rengine_ecs -p rengine_assets` to exercise the 60 Hz schedule, frame clamp and generational handles. |
 | Scene tools | Compare the [proposal](docs/examples/scene-tools.json) with its [JSON Schema](docs/scene-tools.schema.json) and run `cargo test -p rengine_ai --test schema`. |
-| Collaboration | Run `cargo test -p rengine_collab --test outbox` to see how a slow worker affects edits and [presence](docs/examples/presence.json). |
+| Collaboration | Run `cargo test -p rengine_collab --test convergence` to see the edits of several people end in the same project. |
 
 [Architecture](docs/ARCHITECTURE.md) describes crate dependencies, the protocol, trust boundaries and the Edit/Play lifecycle. [Contributing](CONTRIBUTING.md) covers local verification and review.
 
