@@ -8,7 +8,7 @@ REngine, Windows için ücretsiz bir programdır. Kod yazmadan küçük, üç bo
 
 **Gerekenler:** 64 bit Windows 10 (1809 veya daha yeni bir sürüm) ya da Windows 11 ve DirectX 12 veya Vulkan destekleyen bir ekran kartı. Ekran kartını bilmiyor musun? Kurulum programı ona bakar ve yetmezse söyler. Başka bir şey kurman da hesap açman da gerekmez.
 
-REngine'in henüz ücretli bir imzası yok, bu yüzden tarayıcın ve Windows dosya için seni uyarabilir. Dosyayı bu sayfadan aldıysan yine de indir ve aç. Windows “Windows kişisel bilgisayarınızı korudu” derse önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıkla. [Önce dosyayı nasıl denetlersin?](#dosyayı-denetle)
+REngine'in henüz ücretli bir imzası yok, bu yüzden tarayıcın ve Windows dosya için seni uyarabilir. Dosyayı bu sayfadan aldıysan yine de indir ve aç. Windows bilgisayarını koruduğunu söyleyen bir pencere gösterirse önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıkla. [Önce dosyayı nasıl denetlersin?](#dosyayı-denetle)
 
 [Kurulumsuz ZIP dosyası](https://github.com/SametEge/REngine/releases/latest/download/REngine-Portable.zip) · [SHA256SUMS](https://github.com/SametEge/REngine/releases/latest/download/SHA256SUMS) · [Bütün sürümler](https://github.com/SametEge/REngine/releases)
 

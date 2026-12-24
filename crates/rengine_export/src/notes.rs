@@ -40,9 +40,9 @@ BAŞLATMA
 1. ZIP dosyasının tamamını bir klasöre çıkarın: sağ tıklayın, “Tümünü ayıkla”yı seçin.
 2. “{program}” dosyasına çift tıklayın.
 
-Windows ilk açılışta “Windows bilgisayarınızı korudu” diyebilir, çünkü programın ücretli bir
-imzası yoktur. Dosyayı tanıdığınız birinden aldıysanız “Ek bilgi”, ardından “Yine de çalıştır”
-düğmesine basın.
+Windows ilk açılışta bilgisayarınızı koruduğunu söyleyen bir pencere gösterebilir, çünkü
+programın ücretli bir imzası yoktur. Dosyayı tanıdığınız birinden aldıysanız “Ek bilgi”,
+ardından “Yine de çalıştır” düğmesine basın.
 
 TUŞLAR
 {keys} veya oklar  Hareket

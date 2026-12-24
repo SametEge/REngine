@@ -15,7 +15,7 @@ Kalın yazılanlar, REngine'de ekranda gördüğün adlardır. Tırnak içindeki
 ## 1. REngine'i aç
 
 1. [REngine-Setup.exe](https://github.com/SametEge/REngine/releases/latest/download/REngine-Setup.exe) dosyasını indir ve aç.
-2. Tarayıcın seni uyarırsa dosyayı yine de indir. Windows “Windows kişisel bilgisayarınızı korudu” diyebilir, çünkü REngine'in henüz ücretli bir imzası yok. Önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıkla.
+2. Tarayıcın seni uyarırsa dosyayı yine de indir. Windows bilgisayarını koruduğunu söyleyen bir pencere gösterebilir, çünkü REngine'in henüz ücretli bir imzası yok. Önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıkla.
 3. **Kur** düğmesine bas ve “REngine hazır” yazısını bekle. Sonra **REngine'i aç** düğmesine bas.
 
 Bunun yerine ZIP dosyasını mı aldın? Tamamını ayıkla ve `rengine_editor.exe` dosyasını aç.

@@ -21,7 +21,7 @@ The Setup and the portable archive contain the first four. The editor looks for 
 
 ## Packages
 
-The workspace has 19 packages. In the picture an arrow points to the package that is used. An arrow is left out when a longer way already shows it. The table names all of them.
+The workspace has 20 packages. In the picture an arrow points to the package that is used. An arrow is left out when a longer way already shows it. The table names all of them.
 
 ```mermaid
 flowchart TD
@@ -29,6 +29,7 @@ flowchart TD
   rengine_runtime --> rengine_ui
   rengine_runtime --> rengine_server
   rengine_runtime --> rengine_render
+  rengine_runtime --> rengine_canvas
   rengine_runtime --> rengine_physics
   rengine_ui --> rengine_ai
   rengine_ui --> rengine_skills
@@ -49,6 +50,7 @@ flowchart TD
   rengine_mcp --> rengine_core
   rengine_collab --> rengine_core
   rengine_physics --> rengine_core
+  rengine_setup --> rengine_canvas
   rengine_package --> rengine_setup
 ```
 
@@ -58,6 +60,7 @@ flowchart TD
 | `rengine_assets` | GLB models with skeletons, and the work with a local Blender | none |
 | `rengine_ecs` | The fixed clock and the schedule of a running game, on `bevy_ecs` | none |
 | `rengine_skills` | Checks and stores instructions for the chat | none |
+| `rengine_canvas` | Paints panels with the processor, for a window without a graphics device | none |
 | `rengine_audio` | Plays sounds with Kira | `rengine_assets` |
 | `rengine_physics` | Empty storage for Rapier bodies. Nothing is simulated with it yet | `rengine_core` |
 | `rengine_ai` | Accounts, AI providers, tool calls of the assistant, Meshy | `rengine_core` |
@@ -71,7 +74,7 @@ flowchart TD
 | `rengine_ui` | All panels and texts of the editor in English and Turkish | `rengine_ai`, `rengine_assets`, `rengine_collab`, `rengine_core`, `rengine_export`, `rengine_mcp`, `rengine_skills` |
 | `rengine_runtime` | The running editor: window, frame, session, files, threads | every package above except `rengine_player` |
 | `rengine_editor` | The start: arguments, one editor per user, answers for the Setup, error messages | `rengine_render`, `rengine_runtime` |
-| `rengine_setup` | The Setup program | none |
+| `rengine_setup` | The Setup program | `rengine_canvas` |
 | `rengine_package` | The command that builds the packages for people | `rengine_setup` |
 
 Some directions are rules:
@@ -140,6 +143,8 @@ The editor sleeps while nothing happens. It draws with the chosen frame limit wh
 
 - On Windows the editor tries Vulkan first, then Direct3D 12, then OpenGL for old cards. Without a card, Windows draws on the processor, which is slow. The code also has branches for Linux (Vulkan) and macOS (Metal). Nobody has run the editor there.
 - Drivers are loaded and devices are opened on worker threads. A new device has to draw a correct test picture before the editor uses it.
+- Until the first device is ready, the processor paints the panels, so the window can be used and closed at once.
+- A card that is busy with another program is waited for. The editor names the reason and does not give up the driver.
 - Before a driver loads, the editor writes the name of the interface into `graphics-start.json`. It removes the note after three pictures. An interface that crashed or hung is skipped at the next start, until the person chooses it again.
 - After another card was chosen, the person has 15 seconds to confirm it. Otherwise the old one comes back.
 - If no device can draw the scene, the panels stay open so that the work can be saved.

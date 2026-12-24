@@ -53,7 +53,7 @@ ZIP dosyasında oyun, ihtiyaç duyduğu her şeyin bulunduğu `data` klasörü, 
 
 1. Arkadaşın ZIP dosyasına sağ tıklar ve “Tümünü ayıkla” seçeneğini seçer. Oyun yanındaki dosyalara ihtiyaç duyar, bu yüzden ZIP dosyasının içinden başlatılmamalı.
 2. Yeni klasörü ve içindeki klasörü açar, oyunun adını taşıyan programa çift tıklar.
-3. Windows onu “Windows kişisel bilgisayarınızı korudu” mesajıyla durdurabilir. Önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıklayınca oyun açılır.
+3. Windows onu, bilgisayarı koruduğunu söyleyen bir pencereyle durdurabilir. Önce “Ek bilgi”, sonra “Yine de çalıştır” yazısına tıklayınca oyun açılır.
 
 Bu mesaj, oyunun ücretli bir imzası olmadığı için gelir. Windows oyunu kimin yaptığını bilmez. Mesaj, Windows'un virüs bulduğu anlamına gelmez. Ama her şeyin yolunda olduğu anlamına da gelmez. Arkadaşın yalnızca dosyanın gerçekten senden geldiğini biliyorsa devam etmeli. Oyunu göndermeden önce ona bu mesajdan söz et.
 
