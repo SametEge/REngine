@@ -570,8 +570,8 @@ fn streamed_followup_uses_prior_scene_id_after_selection_changes() -> Test {
         let first=http::chat(&account,"Seçili nesne ne?",&scene,&ctx,|s|parts.push(s.to_string())).await?;
         assert_eq!(parts,["Kapı"," seçili."]);
         assert!(first.proposal.is_none());
-        ctx.history.push(Entry{provider:account.provider,role:Role::User,title:"You".into(),text:"Seçili nesne ne?".into(),objects:vec![(gate,"Gate placeholder".into())]});
-        ctx.history.push(Entry{provider:account.provider,role:Role::Assistant,title:account.model.clone(),text:first.text,objects:Vec::new()});
+        ctx.history.push(Entry{provider:account.provider,role:Role::User,title:"You".into(),text:"Seçili nesne ne?".into(),objects:vec![(gate,"Gate placeholder".into())],skill:None});
+        ctx.history.push(Entry{provider:account.provider,role:Role::Assistant,title:account.model.clone(),text:first.text,objects:Vec::new(),skill:None});
         ctx.selected=None;
         let second=http::chat(&account,"Onu yeşil yap",&scene,&ctx,|_|{}).await?;
         assert!(matches!(second.proposal,Some(Proposal::Scene(_))));

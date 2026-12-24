@@ -521,6 +521,82 @@ fn editor_status(text: &str) -> Option<&'static str> {
         "Settings and chats are not saved. Check free space and permissions." => {
             "Ayarlar ve sohbetler kaydedilmiyor. Boş alanı ve yazma iznini kontrol edin."
         }
+        // Phase 6E: skills
+        "Use a SKILL.md file, a skill folder or a ZIP archive." => {
+            "SKILL.md dosyası, beceri klasörü veya ZIP arşivi kullanın."
+        }
+        "Could not read the skill. Check that the file is still there." => {
+            "Beceri okunamadı. Dosyanın hâlâ yerinde olduğunu kontrol edin."
+        }
+        "There is no SKILL.md here." => "Burada SKILL.md yok.",
+        "SKILL.md must start with a header: name and description between two --- lines." => {
+            "SKILL.md bir başlıkla başlamalı: iki --- satırı arasında name ve description."
+        }
+        "The skill description must have 1 to 1024 characters." => {
+            "Beceri açıklaması 1 ile 1024 karakter arasında olmalı."
+        }
+        "The skill is too large. Up to 16 MB packed and 64 MB unpacked is allowed." => {
+            "Beceri çok büyük. Arşiv en fazla 16 MB, içindekiler en fazla 64 MB olabilir."
+        }
+        "The skill has too much text. SKILL.md can have 64 KB, all texts together 1 MB." => {
+            "Becerideki metin çok uzun. SKILL.md en fazla 64 KB, tüm metinler toplam 1 MB olabilir."
+        }
+        "The skill has too many files or folders. The limit is 512." => {
+            "Beceride çok fazla dosya veya klasör var. En fazla 512 olabilir."
+        }
+        "The archive has a password. Unpack it and choose the folder." => {
+            "Arşiv parolalı. Arşivi açıp klasörünü seçin."
+        }
+        "The archive is damaged or was packed in an unsupported way." => {
+            "Arşiv bozuk veya desteklenmeyen bir yöntemle paketlenmiş."
+        }
+        "SKILL.md is not UTF-8 text. Save it again as UTF-8." => {
+            "SKILL.md UTF-8 metin değil. Dosyayı UTF-8 olarak yeniden kaydedin."
+        }
+        "This project already has 32 skills. Remove one first." => {
+            "Bu projede zaten 32 beceri var. Önce birini kaldırın."
+        }
+        "Another REngine window is changing these skills. Try again." => {
+            "Başka bir REngine penceresi bu becerileri değiştiriyor. Yeniden deneyin."
+        }
+        "Could not save the skills. Check free space and folder permissions." => {
+            "Beceriler kaydedilemedi. Boş alanı ve klasör izinlerini kontrol edin."
+        }
+        "The skills changed in the meantime. Check the preview again." => {
+            "Beceriler bu sırada değişti. Önizlemeyi yeniden kontrol edin."
+        }
+        "This skill is no longer installed." => "Bu beceri artık kurulu değil.",
+        "The skills of this project come from a newer REngine version." => {
+            "Bu projenin becerileri daha yeni bir REngine sürümünden geliyor."
+        }
+        "The skill list was damaged. Skills were recovered and turned off." => {
+            "Beceri listesi bozuktu. Beceriler kurtarıldı ve kapatıldı."
+        }
+        "Skill check canceled." => "Beceri incelemesi iptal edildi.",
+        "Open a project first. Every project has its own skills." => {
+            "Önce bir proje açın. Her projenin kendi becerileri vardır."
+        }
+        "Stop Play before changing skills." => "Becerileri değiştirmek için önce oyunu durdurun.",
+        "Finish or dismiss the current request before changing skills." => {
+            "Becerileri değiştirmeden önce süren isteği tamamlayın veya iptal edin."
+        }
+        "Skills are still loading." => "Beceriler yükleniyor.",
+        "Skills are still loading. Try again in a moment." => {
+            "Beceriler yükleniyor. Birazdan yeniden deneyin."
+        }
+        "The profile folder is not available. Skills cannot be stored." => {
+            "Profil klasörüne erişilemiyor. Beceriler kaydedilemez."
+        }
+        "The reply used a tool that this skill may not use. Nothing changed. See its permissions under Skills." => {
+            "Yanıt, bu becerinin kullanamayacağı bir araç istedi. Hiçbir şey değişmedi. İzinleri Beceriler bölümünde görebilirsiniz."
+        }
+        "Codex tried to use a tool of its own. REngine stopped it. Nothing changed." => {
+            "Codex kendi araçlarından birini kullanmaya çalıştı. REngine bunu durdurdu, hiçbir şey değişmedi."
+        }
+        "Check this skill · Nothing is installed yet" => {
+            "Bu beceriyi incele · Henüz hiçbir şey kurulmaz"
+        }
+        "Drop one skill at a time." => "Becerileri tek tek bırakın.",
         _ => return None,
     })
 }
@@ -685,6 +761,97 @@ const NAMED: &[(&str, &str, &str)] = &[
         "ekran kartı yanıt vermeyi bıraktı: {}",
     ),
     ("GPU failure: ", "", "ekran kartı hatası: {}"),
+    // Phase 6E: skills
+    ("Skill added: ", "", "Beceri eklendi: {}"),
+    ("Skill updated: ", "", "Beceri güncellendi: {}"),
+    ("Skill removed: ", "", "Beceri kaldırıldı: {}"),
+    ("Skill turned on: ", "", "Beceri açıldı: {}"),
+    ("Skill turned off: ", "", "Beceri kapatıldı: {}"),
+    (
+        "Went back to the earlier version: ",
+        "",
+        "Önceki sürüme dönüldü: {}",
+    ),
+    (
+        "Skill version changed: ",
+        "",
+        "Becerinin sürümü değişti: {}",
+    ),
+    (
+        "Several skills found: ",
+        ". Choose the folder of one skill.",
+        "Birden çok beceri bulundu: {}. Tek bir becerinin klasörünü seçin.",
+    ),
+    (
+        "The SKILL.md header has a mistake near line ",
+        ".",
+        "SKILL.md başlığında {}. satırın yakınında bir hata var.",
+    ),
+    (
+        "Skill name not allowed: ",
+        ". Use a-z, 0-9 and single hyphens.",
+        "Beceri adı uygun değil: {}. a-z, 0-9 ve tek kısa çizgi kullanın.",
+    ),
+    (
+        "The skill name ",
+        " belongs to REngine. The skill needs another name.",
+        "{} adı REngine’e ait. Beceriye başka bir ad verin.",
+    ),
+    (
+        "File name not allowed in a skill: ",
+        "",
+        "Beceride uygun olmayan bir dosya adı var: {}",
+    ),
+    (
+        "Two files in the skill share one name: ",
+        "",
+        "Becerideki iki dosyanın adı aynı: {}",
+    ),
+    (
+        "The skill contains a link to another place: ",
+        "",
+        "Beceride başka bir yere giden bağlantı var: {}",
+    ),
+    (
+        "Hidden text found in ",
+        ". The skill was not opened.",
+        "{} içinde gizli metin bulundu. Beceri açılmadı.",
+    ),
+    (
+        "The stored files of this skill are damaged: ",
+        "",
+        "Bu becerinin kayıtlı dosyaları bozuk: {}",
+    ),
+    (
+        "There is no skill called /",
+        " here. Open Skills to see the installed ones.",
+        "/{} adında bir beceri yok. Kurulu olanları Beceriler bölümünde görebilirsiniz.",
+    ),
+    (
+        "The skill /",
+        " is turned off. Turn it on under Skills.",
+        "/{} becerisi kapalı. Beceriler bölümünden açabilirsiniz.",
+    ),
+    (
+        "The skill /",
+        " is too long for this model. Choose a model with a larger context. Nothing sent.",
+        "/{} becerisi bu model için çok uzun. Bağlamı daha geniş bir model seçin. Hiçbir şey gönderilmedi.",
+    ),
+    (
+        "The skill /",
+        " changed after this message was held. Send the message again.",
+        "/{} becerisi, mesaj bekletildikten sonra değişti. Mesajı yeniden gönderin.",
+    ),
+    (
+        "The skill /",
+        " is no longer available. The chat continues without it.",
+        "/{} becerisi artık kullanılamıyor. Sohbet beceri olmadan sürüyor.",
+    ),
+    (
+        "The skill /",
+        " is in use from the next message on.",
+        "/{} becerisi sonraki mesajdan itibaren kullanılır.",
+    ),
 ];
 
 fn connection_reason(text: &str) -> Cow<'_, str> {

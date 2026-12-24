@@ -341,6 +341,11 @@ impl Panels {
         self.dialog = Some(Dialog::Settings);
     }
 
+    pub(crate) fn open_tool_settings(&mut self, view: &AssistantView) {
+        self.open_settings(view);
+        self.prefs.tab = Tab::Tools;
+    }
+
     pub(crate) fn settings_button(&mut self, ui: &Ui, rect: Rect, model: &PanelModel<'_>) {
         let hit = click(ui, rect, "settings").on_hover_text(if model.playing {
             tr(
@@ -520,6 +525,12 @@ impl Panels {
                     &mut u.blender,
                     tr("Blender · local generation", "Blender · yerel üretim"),
                 );
+                ui.separator();
+                section(ui, tr("Skills of this project", "Bu projenin becerileri"));
+                if crate::skills::settings_row(ui, &model.home.skills, *draft == v.settings) {
+                    self.open_skills();
+                    return;
+                }
                 ui.separator();
                 section(ui, tr("Required approvals", "Zorunlu onaylar"));
                 ui.weak(tr("Review scene edits before applying. Credit usage and downloads require confirmation. Manual tools remain available when AI suggestions are off.","Sahne değişiklikleri uygulanmadan önce incelenir. Kredi kullanımı ve indirme onay gerektirir. YZ önerileri kapalıyken araçlar elle kullanılabilir."));

@@ -22,6 +22,9 @@ struct Thread {
     hold: Option<rengine_ui::accounts::Hold>,
     #[serde(default)]
     choice: Option<rengine_ui::ChatChoice>,
+    /// Skill that guides this conversation, by name.
+    #[serde(default)]
+    skill: Option<String>,
     entries: Vec<Entry>,
     summaries: Vec<Summary>,
 }
@@ -64,6 +67,7 @@ impl Studio {
     pub(super) fn init_chat(&mut self, project: &str) {
         self.project_key = project.into();
         self.conversation = Conversation::default();
+        self.skills.active = None;
         self.view.chat.clear();
         self.view.choice = None;
         self.view.accounts.hold = None;
@@ -116,6 +120,7 @@ impl Studio {
             let active = threads.remove(0);
             self.view.accounts.hold = active.hold;
             self.view.choice = active.choice;
+            self.skills.active = active.skill;
             self.view.chat = active.entries;
             self.view.summaries = active.summaries;
         }
@@ -142,6 +147,8 @@ impl Studio {
         struct Row<'a> {
             hold: &'a Option<rengine_ui::accounts::Hold>,
             choice: &'a Option<rengine_ui::ChatChoice>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            skill: Option<&'a str>,
             entries: &'a [Entry],
             summaries: &'a [Summary],
         }
@@ -153,6 +160,7 @@ impl Studio {
         let active = Row {
             hold: &self.view.accounts.hold,
             choice: &self.view.choice,
+            skill: self.skills.active.as_deref(),
             entries: &self.view.chat,
             summaries: &self.view.summaries,
         };
@@ -160,6 +168,7 @@ impl Studio {
             .chain(self.conversation.archived.iter().map(|t| Row {
                 hold: &t.hold,
                 choice: &t.choice,
+                skill: t.skill.as_deref(),
                 entries: &t.entries,
                 summaries: &t.summaries,
             }))
@@ -195,6 +204,7 @@ impl Studio {
         let prev = Thread {
             hold: std::mem::replace(&mut self.view.accounts.hold, next.hold),
             choice: std::mem::replace(&mut self.view.choice, next.choice),
+            skill: std::mem::replace(&mut self.skills.active, next.skill),
             entries: std::mem::replace(&mut self.view.chat, next.entries),
             summaries: std::mem::replace(&mut self.view.summaries, next.summaries),
         };
@@ -209,7 +219,26 @@ impl Studio {
         Ok(())
     }
 
+    /// Choose the skill for the next messages of this conversation.
+    pub(crate) fn set_skill(&mut self, name: Option<String>) {
+        if self.skills.active != name {
+            self.skills.active = name;
+            self.save_chat();
+        }
+    }
+
     fn record(&mut self, role: Role, title: &str, text: &str, objects: Vec<(EntityUid, String)>) {
+        self.record_with(role, title, text, objects, None);
+    }
+
+    fn record_with(
+        &mut self,
+        role: Role,
+        title: &str,
+        text: &str,
+        objects: Vec<(EntityUid, String)>,
+        skill: Option<chat::Used>,
+    ) {
         let Some((provider, _)) = self.view.active else {
             return;
         };
@@ -219,6 +248,7 @@ impl Studio {
             title: title.into(),
             text: text.into(),
             objects,
+            skill,
         });
         self.save_chat();
     }
@@ -252,6 +282,18 @@ impl EditorSession {
                 "Review the waiting message in Usage & accounts first.",
             ));
         }
+        // The skill travels as data of its own, so the request goes without its name.
+        let (skill, prompt) = self.studio.skills.plan(&text)?;
+        if prompt.is_empty()
+            && let Some(used) = skill
+        {
+            self.studio.view.message = format!(
+                "The skill /{} is in use from the next message on.",
+                used.name
+            );
+            self.studio.set_skill(Some(used.name));
+            return Ok(());
+        }
         let (provider, model) = self
             .studio
             .view
@@ -283,7 +325,7 @@ impl EditorSession {
             .collect();
         let s = &mut self.studio;
         let (tx, rx) = mpsc::channel();
-        let prompt = text.clone();
+        s.skills.sent(context.guide.as_ref());
         let profile = s.view.accounts.selected().cloned();
         let resumed = std::mem::take(&mut s.accounts.resuming);
         if let Some(row) = &profile
@@ -348,7 +390,14 @@ impl EditorSession {
             Ok(Reply::Answer(scene.revision(), selected, answer))
         })?;
         s.conversation.receiver = Some(rx);
-        s.record(
+        // A skill that was called by name stays for the conversation. A held message only
+        // repeats what was decided before.
+        if let Some(used) = &skill
+            && s.skills.pinned.is_none()
+        {
+            s.skills.active = Some(used.name.clone());
+        }
+        s.record_with(
             Role::User,
             if attachments.scene {
                 "You · Scene"
@@ -357,6 +406,7 @@ impl EditorSession {
             },
             &text,
             objects,
+            skill,
         );
         Ok(())
     }

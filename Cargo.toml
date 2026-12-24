@@ -22,6 +22,7 @@ rengine_physics = { path = "crates/rengine_physics" }
 rengine_ai = { path = "crates/rengine_ai" }
 rengine_collab = { path = "crates/rengine_collab" }
 rengine_runtime = { path = "crates/rengine_runtime" }
+rengine_skills = { path = "crates/rengine_skills" }
 
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded"] }
 bytemuck = { version = "1.25", features = ["derive"] }

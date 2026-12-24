@@ -28,6 +28,7 @@ rengine_ecs.workspace = true
 rengine_export.workspace = true
 rengine_game.workspace = true
 rengine_render = { workspace = true, features = ["meter"] }
+rengine_skills.workspace = true
 rengine_ui.workspace = true
 rengine_physics.workspace = true
 rengine_audio.workspace = true

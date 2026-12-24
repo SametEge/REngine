@@ -16,6 +16,7 @@ rengine_ai.workspace = true
 rengine_assets.workspace = true
 rengine_core.workspace = true
 rengine_export.workspace = true
+rengine_skills.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
@@ -24,3 +25,6 @@ glam.workspace = true
 serde.workspace = true
 uuid.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27"

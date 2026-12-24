@@ -1,5 +1,6 @@
 //! Personal chat data. Credentials and remote task handles stay outside this type.
-use super::{Error, Proposal, Provider, http, vault};
+pub use super::guide::{Guide, Used, shortlist};
+use super::{Error, Proposal, Provider, http, tools, vault};
 use rengine_core::{EntityUid, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
 
@@ -29,10 +30,13 @@ pub struct Entry {
     pub text: String,
     /// Object identities captured at the time of the turn.
     pub objects: Vec<(EntityUid, String)>,
+    /// Skill whose instructions went out with this message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<Used>,
 }
 
 /// Input attached to this message, resolved against a fresh project snapshot.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Context {
     /// Include the full bounded scene projection.
     pub scene: bool,
@@ -58,6 +62,31 @@ pub struct Context {
     pub meshy: bool,
     /// Whether a local Blender installation was verified.
     pub blender: bool,
+    /// Skill in use for this message.
+    pub guide: Option<Guide>,
+    /// Other installed skills the reply may recommend: name and description.
+    pub catalog: Vec<(String, String)>,
+}
+
+impl Context {
+    /// Whether this request offers a tool. A skill can only narrow the choice.
+    pub(super) fn offers(&self, tool: &str) -> bool {
+        let ready = match tool {
+            "meshy_generate" => self.meshy,
+            "blender_model" => self.blender,
+            _ => true,
+        };
+        ready
+            && self
+                .guide
+                .as_ref()
+                .is_none_or(|guide| guide.tools.contains(&tool))
+    }
+
+    /// No tool is left to offer. Providers reject an empty list, so the chat answers in text.
+    pub(super) fn plain(&self) -> bool {
+        self.text_only || !tools::any(|name| self.offers(name))
+    }
 }
 
 /// The text and optional validated operation returned in one turn.

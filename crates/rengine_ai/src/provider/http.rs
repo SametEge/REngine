@@ -408,13 +408,7 @@ pub(super) async fn measured(
         if account.key.len() >= 8 && contains_key(&calls, &account.key) {
             return Err(Error::Proposal);
         }
-        match tools::validate(calls, scene, context.selected)? {
-            Proposal::Meshy { .. } | Proposal::Character { .. } if !context.meshy => {
-                return Err(Error::Proposal);
-            }
-            Proposal::Blender { .. } if !context.blender => return Err(Error::Proposal),
-            proposal => Some(proposal),
-        }
+        Some(tools::accept(calls, scene, context)?)
     } else {
         None
     };
@@ -432,3 +426,5 @@ fn contains_key(value: &Value, key: &str) -> bool {
 
 #[cfg(test)]
 mod chat_tests;
+#[cfg(test)]
+mod guide_tests;

@@ -360,6 +360,7 @@ impl EditorSession {
         self.studio.switch_project(&key);
         let files = &mut self.files;
         self.export.open(&mut files.view.export, &files.root, &key);
+        self.load_skills(&key);
         self.grid = self.studio.view.settings.project.grid;
         self.camera = if game::Round::from_scene(&self.project).is_some() {
             Camera::at(rengine_game::View::course())

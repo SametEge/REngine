@@ -18,6 +18,51 @@ use uuid::Uuid;
 
 const TIME: Duration = Duration::from_secs(45);
 
+/// Everything of the program that reaches beyond an answer in words. A message can contain a
+/// skill that someone else wrote, and no text may open files, use connected apps, drive a
+/// browser or start programs. The program ignores names that its version does not know.
+const OFF: [&str; 24] = [
+    "shell_tool",
+    "unified_exec",
+    "shell_snapshot",
+    "code_mode",
+    "js_repl",
+    "hooks",
+    "view_image",
+    "image_generation",
+    "apps",
+    "plugins",
+    "remote_plugin",
+    "tool_suggest",
+    "skill_mcp_dependency_install",
+    "workspace_dependencies",
+    "browser_use",
+    "browser_use_external",
+    "browser_use_full_cdp_access",
+    "in_app_browser",
+    "computer_use",
+    "multi_agent",
+    "multi_agent_v2",
+    "goals",
+    "sleep_tool",
+    "memories",
+];
+
+/// The second half keeps out what the program would add to every message by itself: the
+/// skills that other programs have on this computer, and its folders with the user's name.
+const SETTINGS: [&str; 10] = [
+    "cli_auth_credentials_store=\"keyring\"",
+    "web_search=\"disabled\"",
+    "analytics.enabled=false",
+    "model_provider=\"openai\"",
+    "skills.include_instructions=false",
+    "skills.bundled.enabled=false",
+    "include_environment_context=false",
+    "include_permissions_instructions=false",
+    "include_apps_instructions=false",
+    "include_collaboration_mode_instructions=false",
+];
+
 struct Server {
     _child: Option<Child>,
     input: Box<dyn tokio::io::AsyncWrite + Unpin + Send>,
@@ -47,29 +92,38 @@ fn binary() -> Result<PathBuf, Error> {
         .find(|f| f.is_file())
         .ok_or(Error::CodexUnavailable)
 }
+fn arguments(more: &[String]) -> Vec<String> {
+    let mut out = ["app-server", "--listen", "stdio://"]
+        .map(String::from)
+        .to_vec();
+    let settings = SETTINGS.map(String::from).into_iter();
+    let off = OFF.map(|name| format!("features.{name}=false"));
+    for setting in settings.chain(off).chain(more.iter().cloned()) {
+        out.extend(["-c".into(), setting]);
+    }
+    out
+}
+
+/// Whether an item of a turn only carries words. Anything else means that the program acts.
+fn silent(item: &Value) -> bool {
+    matches!(
+        item["type"].as_str(),
+        Some("userMessage" | "agentMessage" | "reasoning" | "plan" | "contextCompaction")
+    )
+}
+
 impl Server {
     async fn open(id: Uuid) -> Result<Self, Error> {
-        let home = directory(id)?;
+        Self::start(directory(id)?, &[]).await
+    }
+    /// `more` is empty outside of tests. Later settings replace earlier ones.
+    async fn start(home: PathBuf, more: &[String]) -> Result<Self, Error> {
         let work = home.join("empty");
         std::fs::create_dir_all(&work).map_err(|_| Error::Vault)?;
         let mut cmd = Command::new(binary()?);
         cmd.current_dir(work)
             .env("CODEX_HOME", home)
-            .args([
-                "app-server",
-                "--listen",
-                "stdio://",
-                "-c",
-                "cli_auth_credentials_store=\"keyring\"",
-                "-c",
-                "features.shell_tool=false",
-                "-c",
-                "web_search=\"disabled\"",
-                "-c",
-                "analytics.enabled=false",
-                "-c",
-                "model_provider=\"openai\"",
-            ])
+            .args(arguments(more))
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -126,7 +180,8 @@ impl Server {
         let v: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Request)?;
         // No approvals, local tools or credentials can be requested through this bridge.
         if v.get("method").is_some() && v.get("id").is_some() {
-            return Err(Error::Access);
+            let tool = v["method"].as_str().is_some_and(|m| m.starts_with("item/"));
+            return Err(if tool { Error::Tool } else { Error::Access });
         }
         Ok(v)
     }
@@ -337,14 +392,7 @@ fn answer(text: String, scene: &ProjectSnapshot, ctx: &Context) -> Result<Answer
     if !ctx.text_only && text.trim_start().starts_with('{') {
         let mut value = wire::decode(text.as_bytes())?;
         if value.get("calls").is_some() {
-            let proposal = tools::validate(value["calls"].take(), scene, ctx.selected)?;
-            match proposal {
-                super::Proposal::Meshy { .. } | super::Proposal::Character { .. } if !ctx.meshy => {
-                    return Err(Error::Proposal);
-                }
-                super::Proposal::Blender { .. } if !ctx.blender => return Err(Error::Proposal),
-                _ => {}
-            }
+            let proposal = tools::accept(value["calls"].take(), scene, ctx)?;
             return Ok(Answer {
                 text: value["text"].as_str().unwrap_or_default().into(),
                 proposal: Some(proposal),
@@ -403,7 +451,13 @@ async fn run_turn(
     if thread["model"].as_str().is_some_and(|m| m != model) {
         return Err(Error::Model);
     }
-    let input = json!([{"type":"text","text":body["messages"][1]["content"],"text_elements":[]}]);
+    // The program answers `$name` in a message with the text of a skill that another program
+    // keeps on this computer. The message is JSON, which can spell the sign differently.
+    let content = body["messages"][1]["content"]
+        .as_str()
+        .ok_or(Error::Request)?
+        .replace('$', "\\u0024");
+    let input = json!([{"type":"text","text":content,"text_elements":[]}]);
     let turn = s
         .call(
             "turn/start",
@@ -425,6 +479,9 @@ async fn run_turn(
             continue;
         }
         match msg["method"].as_str() {
+            Some("item/started" | "item/completed") if !silent(&p["item"]) => {
+                return Err(Error::Tool);
+            }
             Some("item/agentMessage/delta") => {
                 if let Some(delta) = p["delta"].as_str() {
                     streamed += delta.len();
@@ -459,6 +516,11 @@ async fn run_turn(
         }
     }
 }
+
+#[cfg(test)]
+mod guide_tests;
+#[cfg(test)]
+mod program_tests;
 
 #[cfg(test)]
 mod tests {

@@ -211,6 +211,7 @@ pub(crate) enum Dialog {
     Drafts,
     Review,
     Export,
+    Skills,
 }
 
 /// Local, transient state. No drafts, preferences or secrets enter scene data.
@@ -231,6 +232,7 @@ pub struct Panels {
     pub(crate) previous: Option<EntityUid>,
     pub(crate) preview: String,
     pub(super) ai: crate::assistant::Assistant,
+    pub(crate) skills: crate::skills::State,
     pub(super) draft: String,
     pub(super) drafts: Vec<String>,
     pub(crate) export: crate::export::Form,
@@ -269,6 +271,7 @@ impl Panels {
             return self.home_screen(ctx, &model);
         }
         self.hub.project_title = model.home.name().into();
+        self.skills.begin(&model.home.skills);
         if self.dialog.is_none()
             && !model.playing
             && model.assistant.review.is_none()
@@ -653,6 +656,9 @@ impl Panels {
             {
                 self.ai.request = Some(crate::Request::Cancel);
             }
+            if matches!(dialog, Dialog::Skills) {
+                self.skills.leave(&model.home.skills);
+            }
             self.ai.clear_key(ctx);
             self.dialog = None;
         }
@@ -664,6 +670,7 @@ impl Panels {
             Dialog::Settings => return self.settings_contents(ui, model),
             Dialog::Account => return self.ai.accounts(ui, model, self.logo.as_ref()),
             Dialog::Export => return self.export_contents(ui, model),
+            Dialog::Skills => return self.skills_contents(ui, model),
             Dialog::Room => tr("Room details", "Oda ayrıntıları"),
             Dialog::Review => tr("Review details", "İnceleme ayrıntıları"),
             Dialog::Snapshot => "scene.json",
@@ -705,7 +712,7 @@ impl Panels {
                     "Birlikte düzenleme bu sürümde yok. Projenizi başka kimse göremez.",
                 ));
             }
-            Dialog::Settings | Dialog::Account | Dialog::Export => {}
+            Dialog::Settings | Dialog::Account | Dialog::Export | Dialog::Skills => {}
             Dialog::Review => {
                 if let Some(review) = &model.assistant.review {
                     ui.strong(crate::locale::feedback(&review.title));

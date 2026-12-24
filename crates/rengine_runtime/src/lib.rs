@@ -9,6 +9,7 @@ mod interaction;
 mod library;
 mod projects;
 mod session;
+mod skills;
 mod starter;
 mod startup;
 mod studio;

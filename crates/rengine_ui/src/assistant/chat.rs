@@ -40,6 +40,12 @@ impl Panels {
         self.draft.clear();
     }
 
+    /// Continue typing in the message field.
+    pub(crate) fn focus_draft(&mut self) {
+        self.ai.chat.collapsed = false;
+        self.ai.chat.focus = true;
+    }
+
     /// Recover a draft that failed local preflight, keeping any newer draft.
     pub fn restore_prompt(&mut self, prompt: String) {
         if self.draft.is_empty() {
@@ -287,6 +293,7 @@ impl Panels {
         right: f32,
         model: &PanelModel<'_>,
     ) -> f32 {
+        let extra = self.skill_line_height(model);
         let c = &mut self.ai.chat;
         if c.collapsed || model.playing {
             return 40.;
@@ -298,14 +305,14 @@ impl Panels {
             || v.error
             || !v.message.is_empty()
             || v.history_warning;
-        let min = if active { 190. } else { 122. };
+        let min = extra + if active { 190. } else { 122. };
         let max = (all.height() - 222.).max(min);
         let normal = if active {
             (all.height() * 0.34).max(250.)
         } else if all.height() < 720. {
-            124.
+            124. + extra
         } else {
-            165.
+            165. + extra
         };
         let h = c.height.unwrap_or(normal).clamp(min, max);
         let y = all.bottom() - h;
@@ -455,6 +462,7 @@ impl Panels {
                         });
                         ui.menu_button(tr("Skills", "Beceriler"), |ui| {
                             ui.set_width(220.);
+                            self.skill_menu(ui, &model.home.skills);
                             for (tab, label) in [
                                 (
                                     Tool::Meshy,
@@ -502,13 +510,25 @@ impl Panels {
         }
         let bottom = area.bottom() - 8.;
         let foot = if v.review.is_some() { 42. } else { 76. };
+        let extra = if v.review.is_some() {
+            0.
+        } else {
+            self.skill_line_height(model)
+        };
         let transcript = Rect::from_min_max(
             area.min + vec2(0., 40.),
-            pos2(area.right(), bottom - foot - 3.),
+            pos2(area.right(), bottom - foot - extra - 3.),
         );
         if transcript.height() > 12. {
             let mut history = band(ui, "chat-transcript", transcript);
             self.transcript(&mut history, v, free);
+        }
+        if extra > 0. {
+            let line = Rect::from_min_max(
+                pos2(area.left(), bottom - foot - extra),
+                pos2(area.right(), bottom - foot - 3.),
+            );
+            self.skill_line(&mut band(ui, "skill-line", line), &model.home.skills);
         }
         let mut composer = band(
             ui,
@@ -575,6 +595,9 @@ impl Panels {
                                 if !e.objects.is_empty(){
                                     let names=e.objects.iter().map(|(_,name)|name.as_str()).collect::<Vec<_>>().join(", ");
                                     ui.add(Label::new(RichText::new(&names).color(theme().dim).size(12.)).truncate()).on_hover_text(names);
+                                }
+                                if let Some(used) = &e.skill {
+                                    crate::skills::used(ui, used);
                                 }
                             });
                             ui.label(&e.text);
@@ -659,6 +682,8 @@ impl Panels {
         let v = model.assistant;
         let area = ui.max_rect();
         let id = egui::Id::new("chat-prompt");
+        let focused = ui.memory(|m| m.has_focus(id));
+        let naming = self.complete_skill(ui, focused);
         let enter = ui.memory(|m| m.has_focus(id))
             && ui.input_mut(|i| {
                 !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, Key::Enter)
@@ -691,6 +716,7 @@ impl Panels {
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .char_limit(4096)
+                        .lock_focus(naming)
                         .hint_text(if model.home.attachment.is_some() {
                             tr(
                                 "Write “place it”, “shrink it” or “apply texture”. Nothing is sent.",
@@ -735,12 +761,15 @@ impl Panels {
                         Some("/compact" | "/autocompact" | "/autocombact")
                     );
                     let attached = model.home.attachment.is_some();
-                    let connected = attached || v.active.is_some() || local;
+                    let skill = self.typed_skill(&model.home.skills).filter(|_| !attached);
+                    let connected = attached || v.active.is_some() || local || skill.is_some();
                     let full = !self.draft.trim().is_empty();
                     let action = if attached {
                         tr("Preview", "Önizle")
                     } else if local {
                         tr("Run", "Çalıştır")
+                    } else if skill.is_some() {
+                        tr("Use", "Kullan")
                     } else if connected {
                         tr("Send", "Gönder")
                     } else {
@@ -752,6 +781,10 @@ impl Panels {
                     if ui.add_enabled(!connected || full, send).clicked() || enter && full {
                         if attached {
                             actions.push(Action::Local(self.draft.clone()));
+                        } else if let Some(name) = skill {
+                            self.use_skill(name);
+                            self.draft.clear();
+                            self.ai.chat.focus = true;
                         } else if connected {
                             self.ai.request = Some(Request::Ask(
                                 self.draft.trim().into(),

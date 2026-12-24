@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Error, Proposal};
+use super::{Error, Proposal, chat::Context};
 use crate::{ASSET_TOOLS_SCHEMA, SCENE_TOOLS_SCHEMA};
 
 const TOOLS: [(&str, &str); 7] = [
@@ -92,6 +92,32 @@ fn inline(value: &Value, defs: &Value) -> Value {
         result.insert("type".into(), json!("string"));
     }
     Value::Object(result)
+}
+
+/// Whether at least one tool passes the test.
+pub(super) fn any(test: impl Fn(&str) -> bool) -> bool {
+    TOOLS.iter().any(|(name, _)| test(name))
+}
+
+/// Accept only tools that this request has offered, then check the complete contract.
+pub(super) fn accept(
+    calls: Value,
+    project: &ProjectSnapshot,
+    ctx: &Context,
+) -> Result<Proposal, Error> {
+    for item in calls.as_array().ok_or(Error::Proposal)? {
+        let name = item["tool"].as_str().ok_or(Error::Proposal)?;
+        if !ctx.offers(name) {
+            let refused = any(|known| known == name)
+                && ctx.guide.as_ref().is_some_and(|g| !g.tools.contains(&name));
+            return Err(if refused {
+                Error::Permission
+            } else {
+                Error::Proposal
+            });
+        }
+    }
+    validate(calls, project, ctx.selected)
 }
 
 pub(super) fn validate(

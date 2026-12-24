@@ -259,13 +259,19 @@ fn editor_pass(
     session.sync_files();
     session.poll_studio();
     session.poll_export(panels);
+    session.poll_skills();
+    session.show_skills(panels.skill_drop().is_some());
+    if raw.focused && !context.input(|i| i.focused) {
+        session.refresh_skills();
+    }
     panels.sync_preferences(&session.studio.view.settings);
     if let Some(prompt) = session.studio.unsent.take() {
         panels.restore_prompt(prompt);
     }
     let (draft, attachments) = panels.context_input();
     session.refresh_context(draft, attachments);
-    let external = External::read(&raw);
+    let mut external = External::read(&raw);
+    external.look(session, panels.skill_drop());
     let mut delivery = None;
     let mut size = egui::Rect::ZERO;
     let mut actions = Vec::new();
@@ -482,10 +488,19 @@ fn editor_pass(
             }
         }
         Some(Delivery::Use(id, target)) => session.use_resource(id, target),
+        Some(Delivery::Skill(path)) => {
+            session.message = None;
+            panels.open_skills();
+            session.check_package(path);
+        }
         Some(Delivery::Refused(reason))
             if session.files.view.screen != rengine_ui::hub::Screen::Editor =>
         {
             session.files.view.notice = Some(reason.into());
+        }
+        // The status line lies behind the open window.
+        Some(Delivery::Refused(reason)) if panels.skill_drop().is_some() => {
+            session.files.view.skills.notice = Some(Notice::error(reason));
         }
         Some(Delivery::Refused(reason)) => session.message = Some(Notice::error(reason)),
         None => {}
@@ -497,6 +512,9 @@ fn editor_pass(
     }
     if let Some(command) = panels.take_export_command() {
         session.export_command(command);
+    }
+    if let Some(command) = panels.take_skill_command() {
+        session.skill_command(command);
     }
     if let Some(request) = panels.take_request() {
         let draft = match &request {

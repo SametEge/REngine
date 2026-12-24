@@ -14,6 +14,7 @@ pub use settings::{ProjectSettings, Settings, UserSettings, safe_model_id};
 mod inspector;
 mod panels;
 mod project;
+pub mod skills;
 /// Height shared by the file list and its native drop target.
 pub fn file_height(h: f32) -> f32 {
     (h * 0.32).clamp(176., 310.)

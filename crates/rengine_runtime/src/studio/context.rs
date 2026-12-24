@@ -22,6 +22,7 @@ pub(super) struct Inputs {
     attachments: Attachments,
     draft: String,
     tools: (bool, bool),
+    skills: u64,
 }
 
 // Use complete user turns and editor records. Shorten only narrative text from
@@ -173,7 +174,26 @@ impl EditorSession {
                 || provider::reasoning::text_only(provider, model),
             meshy: view.settings.user.meshy && view.meshy.is_some(),
             blender: view.settings.user.blender && view.blender.is_some(),
+            guide: None,
+            catalog: Vec::new(),
         })
+    }
+
+    /// Measure a request. Further texts of its skill stay behind if there is no room.
+    fn fit_skill(
+        &self,
+        ctx: &mut Context,
+        (p, model): (Provider, &str),
+        request: &str,
+    ) -> Result<provider::context::Usage> {
+        let window = Window::for_model(p, model, ctx.limit).with_reply(ctx.reply);
+        let usage = estimate(p, model, request, &self.project, ctx)?;
+        let excess = usage.used().saturating_sub(window.capacity());
+        let Some(guide) = ctx.guide.as_mut().filter(|_| excess > 0) else {
+            return Ok(usage);
+        };
+        guide.fit(guide.tokens().saturating_sub(excess));
+        Ok(estimate(p, model, request, &self.project, ctx)?)
     }
 
     pub(crate) fn refresh_context(&mut self, draft: &str, attachments: &Attachments) {
@@ -185,17 +205,21 @@ impl EditorSession {
             attachments: attachments.clone(),
             draft: draft.trim().to_owned(),
             tools: (v.meshy.is_some(), v.blender.is_some()),
+            skills: self.studio.skills.stamp,
         };
         if self.studio.conversation.cache.as_ref() == Some(&key) {
             return;
         }
         let (p, model) = &key.model;
-        let meter = self.payload(attachments, *p, model).and_then(|ctx| {
-            let usage = estimate(*p, model, &key.draft, &self.project, &ctx)?;
+        let meter = self.payload(attachments, *p, model).and_then(|mut ctx| {
+            let window = Window::for_model(*p, model, ctx.limit).with_reply(ctx.reply);
+            let skills = &self.studio.skills;
+            let request = skills.equip(&mut ctx, &key.draft, window, false)?;
+            let usage = self.fit_skill(&mut ctx, (*p, model), request)?;
             Ok(Meter {
                 provider: *p,
                 model: model.clone(),
-                window: Window::for_model(*p, model, ctx.limit).with_reply(ctx.reply),
+                window,
                 usage,
             })
         });
@@ -314,13 +338,19 @@ impl EditorSession {
         let (p, m) = self.context_model();
         let mut ctx = self.payload(attachments, p, &m)?;
         let window = Window::for_model(p, &m, ctx.limit).with_reply(ctx.reply);
+        let skills = &self.studio.skills;
+        let draft = skills.equip(&mut ctx, draft, window, !manual)?;
         let initial = estimate(p, &m, draft, &self.project, &ctx)?.used();
+        let full = |ctx: &Context| {
+            crate::skills::too_long(ctx, window)
+                .map_or(provider::Error::ContextFull.into(), Failure::from)
+        };
         let view = &self.studio.view;
         let trigger = view.preferences.trigger(window);
         let enough = ctx.history.len() > RECENT;
         if !manual && !(view.preferences.automatic && initial >= trigger && enough) {
-            if initial > window.capacity() {
-                return Err(provider::Error::ContextFull.into());
+            if self.fit_skill(&mut ctx, (p, &m), draft)?.used() > window.capacity() {
+                return Err(full(&ctx));
             }
             return Ok(ctx);
         }
@@ -335,18 +365,30 @@ impl EditorSession {
             .filter(|e| e.provider == p && e.role != Role::Notice)
             .collect();
         let prefix = &turns[..turns.len() - RECENT];
+        // A skill can fill the space of a short chat, and then a summary saves nothing. The
+        // message still goes out as it is, if it fits.
+        let whole = (!manual).then(|| ctx.clone());
         let recent = ctx.history.split_off(ctx.history.len() - RECENT);
         ctx.history = recent;
         for tight in [false, true] {
             let mut summary = digest(prefix, p, !manual, tight);
             ctx.summary = Some(summary.clone());
-            let used = estimate(p, &m, draft, &self.project, &ctx)?.used();
+            let used = if tight {
+                self.fit_skill(&mut ctx, (p, &m), draft)?.used()
+            } else {
+                estimate(p, &m, draft, &self.project, &ctx)?.used()
+            };
             if used > window.capacity() || used >= initial {
                 if !tight {
                     continue;
                 }
+                if let Some(mut whole) = whole
+                    && self.fit_skill(&mut whole, (p, &m), draft)?.used() <= window.capacity()
+                {
+                    return Ok(whole);
+                }
                 if used > window.capacity() {
-                    return Err(provider::Error::ContextFull.into());
+                    return Err(full(&ctx));
                 }
                 return Err(NO_GAIN);
             }
@@ -393,6 +435,7 @@ mod tests {
                 title: title.into(),
                 text,
                 objects,
+                skill: None,
             })
         };
         push(

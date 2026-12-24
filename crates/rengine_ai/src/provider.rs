@@ -6,6 +6,7 @@
 pub mod chat;
 mod codex;
 pub mod context;
+mod guide;
 mod http;
 pub mod profiles;
 pub mod reasoning;
@@ -189,6 +190,14 @@ pub enum Error {
     /// The model did not return one complete, applicable tool proposal.
     #[error("Invalid or incomplete tool calls. Try a smaller edit or another tool-capable model.")]
     Proposal,
+    /// The model called a tool that the skill in use may not use.
+    #[error(
+        "The reply used a tool that this skill may not use. Nothing changed. See its permissions under Skills."
+    )]
+    Permission,
+    /// The local Codex program began something other than an answer.
+    #[error("Codex tried to use a tool of its own. REngine stopped it. Nothing changed.")]
+    Tool,
 }
 
 impl From<reqwest::Error> for Error {

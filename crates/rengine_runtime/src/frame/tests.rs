@@ -9,6 +9,8 @@ mod export;
 mod graphics;
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+mod skills;
+
 struct App {
     e: EditorSession,
     panels: Panels,
@@ -1193,6 +1195,7 @@ fn every_message_of_the_editor_runtime_has_a_turkish_text() {
         include_str!("../library.rs"),
         include_str!("../projects.rs"),
         include_str!("../session.rs"),
+        include_str!("../skills.rs"),
     ] {
         let code = source
             .split("#[cfg(test)]\nmod tests")

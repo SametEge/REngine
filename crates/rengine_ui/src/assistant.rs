@@ -346,6 +346,15 @@ impl Panels {
     pub fn take_request(&mut self) -> Option<Request> {
         self.ai.request.take()
     }
+
+    /// Show the setup of a built-in skill: Meshy, or Blender.
+    pub(crate) fn open_tool(&mut self, ctx: &egui::Context, meshy: bool) {
+        self.ai.skill_tab(ctx);
+        if !meshy {
+            self.ai.tab = Tool::Blender;
+        }
+        self.dialog = Some(Dialog::Account);
+    }
 }
 
 impl Assistant {

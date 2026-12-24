@@ -11,6 +11,7 @@ pub(super) struct Share {
     target: (Provider, String),
     base: u64,
     selected: Option<EntityUid>,
+    skill: Option<provider::chat::Used>,
 }
 
 impl Studio {
@@ -178,6 +179,7 @@ impl Studio {
     }
 
     pub(super) fn check_proposal(&self, proposal: &Proposal) -> Result<()> {
+        self.skills.check(proposal)?;
         let user = &self.view.settings.user;
         let choice = self.view.desired();
         if !user.allow_tools
@@ -239,14 +241,16 @@ impl EditorSession {
             .selected()
             .map(|p| format!("{} · {}", p.name, provider.label()))
             .unwrap_or_else(|| provider.label().into());
+        let skill = self.studio.skills.plan(&prompt).ok().and_then(|p| p.0);
+        let guide = crate::skills::label(skill.as_ref(), self.turkish());
         let detail = if self.studio.view.settings.user.turkish {
             format!(
-                "{} / {model}\n\nBu projede iletiler, eklenen sahne ve nesne bilgileri, bu sağlayıcıya ait geçmiş ve araç sonuçları gönderilebilir. Diğer sağlayıcıların geçmişi yerel kalır. Onaylarsan bu mesaj hemen gönderilir ve kullanım ücreti doğabilir.",
+                "{} / {model}\n\nBu projede iletiler, eklenen sahne ve nesne bilgileri, beceri metinleri, bu sağlayıcıya ait geçmiş ve araç sonuçları gönderilebilir. Diğer sağlayıcıların geçmişi yerel kalır. Onaylarsan bu mesaj hemen gönderilir ve kullanım ücreti doğabilir.{guide}",
                 profile
             )
         } else {
             format!(
-                "{} / {model}\n\nAllow messages, attached scene and object data, this provider’s history and tool results for the current project during this session. Other providers’ history stays local. Approving sends this message now and may incur usage charges.",
+                "{} / {model}\n\nAllow messages, attached scene and object data, skill texts, this provider’s history and tool results for the current project during this session. Other providers’ history stays local. Approving sends this message now and may incur usage charges.{guide}",
                 profile
             )
         };
@@ -256,6 +260,7 @@ impl EditorSession {
             target,
             base: self.project.revision(),
             selected: self.selected,
+            skill,
         };
         self.studio.pending = Some(Pending::Share(pending));
         self.studio.view.review = Some(Review {
@@ -275,6 +280,7 @@ impl EditorSession {
         if share.base != self.project.revision()
             || share.selected != self.selected
             || s.view.active.as_ref() != Some(&share.target)
+            || s.skills.plan(&share.prompt).ok().and_then(|p| p.0) != share.skill
         {
             s.unsent = Some(share.prompt);
             return Err(Failure::Stale);

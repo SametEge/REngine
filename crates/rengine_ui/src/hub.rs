@@ -125,6 +125,8 @@ pub struct View {
     pub score: Option<Score>,
     /// Checks and results of the game export.
     pub export: crate::export::View,
+    /// Skills of this project.
+    pub skills: crate::skills::View,
 }
 impl View {
     /// Normalized title including the original in-memory example.
@@ -218,6 +220,7 @@ impl Panels {
         self.preview.clear();
         self.ai = Default::default();
         self.export = Default::default();
+        self.skills = Default::default();
     }
 
     pub(crate) fn connections(&mut self, ui: &mut Ui, model: &PanelModel<'_>) {

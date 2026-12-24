@@ -24,6 +24,8 @@ mod context;
 mod preferences;
 pub(crate) mod settings;
 #[cfg(test)]
+mod skill_tests;
+#[cfg(test)]
 mod tests;
 pub(crate) use advice::Question;
 use character::Build;
@@ -62,6 +64,8 @@ enum Failure {
     Context(&'static str),
     #[error("No staged action is available.")]
     Missing,
+    #[error(transparent)]
+    Skill(#[from] crate::skills::Problem),
 }
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -142,6 +146,7 @@ pub(super) struct Studio {
     accounts: accounts::State,
     verified: Vec<(Provider, String)>,
     pub(super) unsent: Option<String>,
+    pub(super) skills: crate::skills::Skills,
     pub(super) character_dir: Option<std::path::PathBuf>,
     /// Language of the system, for a profile without a choice of its own.
     pub(super) locale: Option<String>,

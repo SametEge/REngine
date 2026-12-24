@@ -422,7 +422,12 @@ impl Studio {
             self.view.desired().effort,
         ))
         .map_err(|_| STORAGE)?;
-        Ok(Sha256::digest(bytes).to_vec())
+        let mut hash = Sha256::new_with_prefix(bytes);
+        // More permissions for the skill need a fresh approval as well.
+        if let Some(used) = self.view.chat.get(h.index).and_then(|e| e.skill.as_ref()) {
+            hash.update(self.skills.tools(&used.name).join(" "));
+        }
+        Ok(hash.finalize().to_vec())
     }
     fn authorized(&self, h: &Hold) -> bool {
         let Ok(path) = self.permit_path(h.id) else {
@@ -709,7 +714,9 @@ impl EditorSession {
     }
     fn review_resume(&mut self, h: &Hold, row: &Profile) -> Result<()> {
         let s = &mut self.studio;
-        let prompt = &s.view.chat.get(h.index).ok_or(Failure::Stale)?.text;
+        let entry = s.view.chat.get(h.index).ok_or(Failure::Stale)?;
+        let prompt = &entry.text;
+        let guide = crate::skills::label(entry.skill.as_ref(), s.view.settings.user.turkish);
         let intro = if s.view.settings.user.turkish {
             "Bu mesajı, seçilen sahne verilerini ve bu sağlayıcının geçmişini bir kez gönder. Ücret oluşabilir."
         } else {
@@ -717,7 +724,7 @@ impl EditorSession {
         };
         s.view.review = Some(Review {
             title: format!("{} · {} / {}", row.name, row.provider.label(), row.model),
-            detail: format!("{intro}\n\n{prompt}"),
+            detail: format!("{intro}\n\n{prompt}{guide}"),
             preview: false,
             confirm: if s.view.settings.user.turkish {
                 "Onayla ve sürdür"
@@ -772,13 +779,16 @@ impl EditorSession {
         let s = &mut self.studio;
         // The rejected prompt already appears in the transcript. Avoid submitting it twice.
         let removed = s.view.chat.remove(h.index);
+        s.skills.pinned = Some(msg.skill);
         if let Err(e) = self.prepare_context(&msg.text, &h.attachments, false) {
+            self.studio.skills.pinned = None;
             self.studio.view.chat.insert(h.index, removed);
             self.studio.save_chat();
             return Err(e);
         }
         let s = &mut self.studio;
         if let Err(e) = s.claim(id) {
+            s.skills.pinned = None;
             s.view.chat.insert(h.index, removed);
             return Err(e);
         }
@@ -789,6 +799,7 @@ impl EditorSession {
         let s = &mut self.studio;
         s.view.shared = previous;
         s.accounts.resuming = false;
+        s.skills.pinned = None;
         if result.is_err() {
             s.view.chat.insert(h.index, removed);
             s.save_chat();
@@ -800,6 +811,7 @@ impl EditorSession {
         if s.active()
             || self.play.is_some()
             || s.view.accounts.hold.is_none()
+            || s.skills.settling()
             || now() < s.accounts.next_check
         {
             return;
@@ -1242,6 +1254,78 @@ mod tests {
         );
         second.dispatch(Request::Cancel)?;
         assert!(second.studio.job.is_none() && !second.studio.view.retry);
+        Ok(())
+    }
+    #[test]
+    fn a_held_message_goes_out_with_its_own_skill_or_not_at_all() -> Test {
+        use crate::skills::tests as skills;
+        use rengine_ui::skills::Command as Skill;
+        let d = tempfile::tempdir()?;
+        let mut e = editor(d.path())?;
+        e.load_skills("pine-ridge");
+        let tools = "set_lighting delete_entity";
+        let path = skills::write(d.path(), "dusk", "1.0", tools, "Lower the sun.")?;
+        skills::add(&mut e, &path)?;
+        let x = add(&mut e, Provider::OpenRouter, "Primary")?;
+        e.studio.set_skill(Some("dusk".into()));
+        reject(&mut e, &x, Some(now() - 1))?;
+        let used = e.studio.view.chat[0].skill.clone().ok_or("no skill")?;
+        e.profile_command(Command::Arm(true))?;
+        let hold = e.studio.view.accounts.hold.clone().ok_or("no wait")?;
+        assert!(e.studio.authorized(&hold));
+        // The approval covers what the skill was allowed to do at that time.
+        let allow = |on| Skill::Permit("dusk".into(), rengine_skills::Tool::Delete, on);
+        e.skill_command(allow(false));
+        // While a permission changes, the clock does not decide about the message.
+        e.check_clock();
+        assert!(
+            e.studio
+                .view
+                .accounts
+                .hold
+                .as_ref()
+                .is_some_and(|h| h.armed)
+        );
+        skills::settle(&mut e)?;
+        assert!(!e.studio.authorized(&hold));
+
+        // The chat has moved on without a skill, but the message was written with one.
+        e.studio.set_skill(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        e.studio.accounts.fixture = Some(tx);
+        e.resume_turn(hold.id, x.id)?;
+        let runtime = e.studio.runtime.as_ref().ok_or("runtime")?;
+        runtime.block_on(tokio::task::yield_now());
+        e.poll_studio();
+        assert_eq!(rx.try_recv()?.1, "Keep the door green.");
+        assert_eq!(e.studio.view.chat[0].skill, Some(used));
+        assert!(e.studio.skills.active.is_none() && e.studio.skills.pinned.is_none());
+
+        // And the other way round: written without a skill, sent without one.
+        reject(&mut e, &x, None)?;
+        e.studio.set_skill(Some("dusk".into()));
+        let id = e.studio.view.accounts.hold.as_ref().ok_or("no wait")?.id;
+        e.resume_turn(id, x.id)?;
+        e.studio.stop_job();
+        assert!(e.studio.view.chat.last().ok_or("empty")?.skill.is_none());
+        assert_eq!(e.studio.skills.active.as_deref(), Some("dusk"));
+
+        // Another version is another message.
+        reject(&mut e, &x, None)?;
+        skills::write(d.path(), "dusk", "1.1", tools, "Raise the sun.")?;
+        skills::add(&mut e, &path)?;
+        let id = e.studio.view.accounts.hold.as_ref().ok_or("no wait")?.id;
+        let count = e.studio.view.chat.len();
+        let error = e.resume_turn(id, x.id).err().ok_or("it was sent")?;
+        assert!(
+            error
+                .to_string()
+                .starts_with("The skill /dusk changed after")
+        );
+        assert!(e.studio.job.is_none() && !e.studio.claimed(id));
+        assert!(e.studio.skills.pinned.is_none());
+        assert_eq!(e.studio.view.chat.len(), count);
+        assert!(e.studio.view.accounts.hold.is_some());
         Ok(())
     }
     #[test]
