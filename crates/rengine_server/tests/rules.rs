@@ -1199,12 +1199,16 @@ fn a_slow_viewer_does_not_learn_the_subject_after_previews_were_closed() -> Outc
     boss.say(&Request::OpenPreviews(true))?;
     let (mut deniz, _) = guest(&party, &mut boss, Role::Editor, "Deniz")?;
     let (mut ece, _) = guest(&party, &mut boss, Role::Viewer, "Ece")?;
-    // The reader finishes the message it already waits for, and stops after it.
+    // The reader finishes the message it already waits for, and stops after it. This is the
+    // answer to a ping, so none of the edits below gets through.
     ece.deafen(true);
-    // More than the network keeps for someone who does not read. Edits always wait for
-    // their turn, while a newer picture or proposal can replace an older one.
+    ece.say(&Request::Ping(0))?;
+    ece.until("answer to a ping", |e| matches!(e, Event::Pong(_)))?;
+    // More than the network keeps for someone who does not read. Linux keeps up to 4 MB on
+    // one computer. Edits always wait for their turn, while a newer picture or proposal can
+    // replace an older one.
     let data = deniz.object(ids[0])?.clone();
-    for _ in 0..4 {
+    for _ in 0..12 {
         let many = (0..1500).map(|_| {
             let name = "x".repeat(64);
             let data = SceneEntity {
