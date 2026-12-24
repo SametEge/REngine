@@ -12,16 +12,29 @@ use winit::{dpi::PhysicalSize, window::Window};
 
 use crate::{
     EditorSession,
-    graphics::{self, Content, Graphics, Images, Retired, Screen, Shown},
+    graphics::{self, Content, Graphics, Images, Retired, Screen, Shown, Sketch},
 };
 
 mod cargo;
 use cargo::{Delivery, External};
 
+/// The processor paints fewer frames than a device. It has to open that device as well.
+#[cfg(windows)]
+const STEP: Duration = Duration::from_millis(40);
+/// Stands for the scene until a device draws it.
+#[cfg(windows)]
+const NO_SCENE: egui::TextureId = egui::TextureId::User(u64::MAX);
+
 /// What the window keeps while graphics devices come and go.
 pub(super) struct Frame {
     /// None while no device draws.
     screen: Option<Screen>,
+    /// Paints the panels until the first device has shown a picture.
+    sketch: Option<Sketch>,
+    /// Time between two frames that the painter needs, whatever the limit says.
+    pause: Duration,
+    /// Size of the window that the device does not know yet.
+    wanted: Option<PhysicalSize<u32>>,
     pub(super) input: egui_winit::State,
     images: Images,
     instances: Vec<Instance>,
@@ -29,23 +42,46 @@ pub(super) struct Frame {
     last: Instant,
 }
 
+/// One pass of the panels, ready for whatever paints it.
+struct Pass {
+    panels: Vec<egui::ClippedPrimitive>,
+    images: egui::TexturesDelta,
+    pixels_per_point: f32,
+    /// Pixels of the viewport.
+    extent: [u32; 2],
+}
+
 impl Frame {
-    pub(super) fn new(window: &Window) -> Self {
+    pub(super) fn new(window: &Window, sketch: Option<Sketch>) -> Self {
+        let size = window.inner_size();
         let scale = window.scale_factor() as f32;
         let root = egui::ViewportId::ROOT;
         let context = egui::Context::default();
         Self {
             screen: None,
+            sketch,
+            pause: Duration::ZERO,
+            wanted: None,
             input: egui_winit::State::new(context, root, window, Some(scale), window.theme(), None),
             images: Images::default(),
             instances: Vec::new(),
-            drawable: false,
+            drawable: size.width > 0 && size.height > 0,
             last: Instant::now(),
         }
     }
 
+    /// Whether anything can paint into the window.
+    pub(super) fn shows(&self) -> bool {
+        self.screen.is_some() || self.sketch.is_some()
+    }
+
     pub(super) fn drawable(&self) -> bool {
-        self.drawable && self.screen.is_some()
+        self.drawable && self.shows()
+    }
+
+    /// Time that has to pass between two frames.
+    pub(super) fn pause(&self) -> Duration {
+        self.pause
     }
 
     pub(super) fn reset_time(&mut self) {
@@ -65,36 +101,41 @@ impl Frame {
         self.drawable = size.width > 0 && size.height > 0;
         self.input.set_max_texture_side(screen.longest_side());
         self.screen = Some(screen);
+        (self.pause, self.wanted) = (Duration::ZERO, None);
         self.reset_time();
         (previous, attached)
     }
 
     /// Do not collect input for a picture that is still to come.
     pub(super) fn rest(&mut self) {
-        if self.screen.is_none() {
+        if !self.shows() {
             forget_presses(&mut self.input.egui_input_mut().events);
         }
     }
 
     /// End the device. The window, the panels and the project stay as they are.
     pub(super) fn detach(&mut self) -> Option<Retired> {
-        self.screen.take().map(Screen::retire)
+        self.leave().map(Screen::retire)
+    }
+
+    /// Take the device out as it is. Ending it can take longer than anybody wants to wait.
+    pub(super) fn leave(&mut self) -> Option<Screen> {
+        self.screen.take()
     }
 
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
         let visible = size.width > 0 && size.height > 0;
-        let Some(screen) = &mut self.screen else {
-            self.drawable = visible;
-            return;
-        };
-        if self.drawable && screen.size() == [size.width, size.height] {
+        let before = std::mem::replace(&mut self.drawable, visible);
+        let known =
+            (self.screen.as_ref()).is_none_or(|screen| screen.size() == [size.width, size.height]);
+        if before && known {
+            self.wanted = None;
             return;
         }
         self.last = Instant::now();
-        self.drawable = visible;
         if visible {
-            // The next frame reports a fault.
-            let _ = screen.resize(size);
+            // The next frame tells the device, as soon as that does not have to wait for it.
+            self.wanted = Some(size);
         }
     }
 
@@ -138,6 +179,58 @@ impl Frame {
         (output, extent)
     }
 
+    /// Let the panels work once. Nothing in here needs a device, so no fault can lose an image or
+    /// a change of the session.
+    fn pass(
+        &mut self,
+        window: &Window,
+        session: &mut EditorSession,
+        panels: &mut Panels,
+        graphics: &mut Graphics,
+        now: Instant,
+        texture: egui::TextureId,
+    ) -> Pass {
+        let elapsed = now.saturating_duration_since(self.last);
+        self.last = now;
+        present_settings(session, graphics, now);
+        let (output, extent) = self.layout(window, session, panels, elapsed, texture);
+        if let Some(command) = panels.take_graphics_command() {
+            graphics.command(command);
+        }
+        self.images.store(&output.textures_delta);
+        self.images.free(&output.textures_delta);
+        self.input
+            .handle_platform_output(window, output.platform_output);
+        let context = self.input.egui_ctx();
+        Pass {
+            panels: context.tessellate(output.shapes, output.pixels_per_point),
+            images: output.textures_delta,
+            pixels_per_point: output.pixels_per_point,
+            extent,
+        }
+    }
+
+    /// Show the panels while the first device still opens. Only the scene is missing.
+    #[cfg(windows)]
+    fn paint(
+        &mut self,
+        window: &Window,
+        session: &mut EditorSession,
+        panels: &mut Panels,
+        graphics: &mut Graphics,
+    ) {
+        let now = Instant::now();
+        let pass = self.pass(window, session, panels, graphics, now, NO_SCENE);
+        let (size, scale) = (window.inner_size(), pass.pixels_per_point);
+        if let Some(sketch) = &mut self.sketch
+            && (sketch.show(size, &pass.panels, scale, &pass.images)).is_err()
+        {
+            // From now on the window waits for the device, as on other systems.
+            self.sketch = None;
+        }
+        self.pause = STEP.max(now.elapsed() * 2);
+    }
+
     /// Draw a frame that was due at `due`. A fault means that the device has to be replaced.
     pub(super) fn draw(
         &mut self,
@@ -147,9 +240,26 @@ impl Frame {
         graphics: &mut Graphics,
         due: Instant,
     ) -> Result<(), Fault> {
+        #[cfg(windows)]
+        if self.screen.is_none() && self.sketch.is_some() {
+            self.paint(window, session, panels, graphics);
+            return Ok(());
+        }
         let Some(screen) = &mut self.screen else {
             return Ok(());
         };
+        // Waiting inside the driver would keep the window from its events, and nobody could even
+        // close it.
+        if !screen.keeps_up() {
+            return Ok(());
+        }
+        if let Some(size) = self.wanted {
+            if !screen.rests() {
+                return Ok(());
+            }
+            self.wanted = None;
+            screen.resize(size)?;
+        }
         let start = Instant::now();
         let picture = match screen.acquire(graphics.settings().vsync)? {
             Next::Draw(picture) => picture,
@@ -162,33 +272,23 @@ impl Frame {
         };
         let texture = screen.texture();
         let now = Instant::now();
-        let elapsed = now.saturating_duration_since(self.last);
-        self.last = now;
-        present_settings(session, graphics, now);
-        let (output, extent) = self.layout(window, session, panels, elapsed, texture);
-        if let Some(command) = panels.take_graphics_command() {
-            graphics.command(command);
-        }
-        // From here on a fault cannot lose an image or a change of the session.
-        self.images.store(&output.textures_delta);
-        self.images.free(&output.textures_delta);
-        self.input
-            .handle_platform_output(window, output.platform_output);
-        let context = self.input.egui_ctx();
+        let pass = self.pass(window, session, panels, graphics, now, texture);
         let content = Content {
             session,
             instances: &self.instances,
             plain: graphics.plain(),
-            extent,
-            panels: &context.tessellate(output.shapes, output.pixels_per_point),
-            pixels_per_point: output.pixels_per_point,
-            images: &output.textures_delta,
+            extent: pass.extent,
+            panels: &pass.panels,
+            pixels_per_point: pass.pixels_per_point,
+            images: &pass.images,
             quality: graphics.quality(),
         };
         let Some(screen) = &mut self.screen else {
             return Ok(());
         };
         let drawn = screen.show(window, picture, &content)?;
+        // The window belongs to the device now.
+        self.sketch = None;
         let end = Instant::now();
         let [inner, outer] = screen.pixels();
         graphics.drawn_with(screen.quality());

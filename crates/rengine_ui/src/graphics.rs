@@ -366,6 +366,8 @@ pub struct View {
     pub active: Option<Active>,
     /// Another device is starting.
     pub busy: bool,
+    /// The panels are there, but no device draws the scene yet.
+    pub waiting: Option<Waiting>,
     /// Why the wanted card or interface is not in use, in the words of its driver.
     pub reason: Option<String>,
     /// Interfaces that REngine avoids because a start with them did not finish. Choosing one
@@ -382,6 +384,38 @@ pub struct View {
     pub memory: Option<Memory>,
     /// Feedback, for example that the settings could not be saved.
     pub notice: Option<Notice>,
+}
+
+/// Why the scene cannot be seen yet, although the panels can.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waiting {
+    /// The graphics card starts.
+    Opening,
+    /// The card works for another program first.
+    Busy,
+    /// No card could draw. The next attempt follows.
+    Failed,
+}
+
+impl Waiting {
+    /// Tell a person what to expect in place of the scene.
+    pub fn text(self) -> &'static str {
+        use crate::locale::tr;
+        match self {
+            Self::Opening => tr(
+                "The 3D view opens as soon as the graphics card is ready.",
+                "3B görünüm, ekran kartı hazır olunca açılır.",
+            ),
+            Self::Busy => tr(
+                "The graphics card is busy, probably with another program. The 3D view opens as soon as the card has time. You can already use everything else.",
+                "Ekran kartı büyük olasılıkla başka bir programla meşgul. 3B görünüm, kart boşalınca açılır. Diğer her şeyi şimdiden kullanabilirsiniz.",
+            ),
+            Self::Failed => tr(
+                "No graphics card can draw the 3D view right now. REngine keeps trying. You can save your project.",
+                "Şu anda hiçbir ekran kartı 3B görünümü çizemiyor. REngine denemeyi sürdürüyor. Projenizi kaydedebilirsiniz.",
+            ),
+        }
+    }
 }
 
 /// What a person wants to change.

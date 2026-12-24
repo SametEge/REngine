@@ -10,7 +10,6 @@ pub mod files;
 pub mod install;
 pub mod log;
 pub mod package;
-pub mod paint;
 pub mod places;
 #[cfg(windows)]
 mod program;

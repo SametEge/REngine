@@ -1,7 +1,9 @@
 //! Draw the shapes of egui with the processor.
 //!
 //! Setup has to open on a computer whose graphics driver is missing or broken, because it is the
-//! program that says so. Colours are mixed in the same way as in the window of the editor.
+//! program that says so. The editor shows its panels like this until its graphics card is ready,
+//! which takes long while another program keeps the card busy. Colours are mixed in the same way
+//! as on the card.
 
 use std::collections::HashMap;
 

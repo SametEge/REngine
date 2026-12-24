@@ -4128,6 +4128,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rengine_canvas"
+version = "0.1.0"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "rengine_collab"
 version = "0.1.0"
 dependencies = [
@@ -4309,6 +4316,7 @@ dependencies = [
  "rengine_ai",
  "rengine_assets",
  "rengine_audio",
+ "rengine_canvas",
  "rengine_collab",
  "rengine_core",
  "rengine_ecs",
@@ -4324,6 +4332,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "softbuffer",
  "sys-locale",
  "tempfile",
  "thiserror 2.0.21",
@@ -4358,6 +4367,7 @@ dependencies = [
  "image",
  "known-folders",
  "lnks",
+ "rengine_canvas",
  "rfd",
  "self-replace",
  "semver",

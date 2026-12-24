@@ -21,6 +21,8 @@ use crate::{
 
 /// Longest wait for the first picture of a new device.
 const TRIAL: Duration = Duration::from_secs(10);
+/// A card that has nothing else to do finishes that picture in a few milliseconds.
+const USUAL: Duration = Duration::from_secs(2);
 /// Pixels per side of that picture. A row of it fills exactly one aligned row of a buffer.
 const TRIAL_SIDE: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT / 4;
 
@@ -541,6 +543,19 @@ impl Connection {
     /// Open the card and draw a first picture with this quality to prove that the driver
     /// works.
     pub async fn open(self, quality: Quality) -> Result<Gpu, GpuError> {
+        self.open_within(quality, TRIAL, || {}).await
+    }
+
+    /// Like [`Self::open`], for a program that has something to show meanwhile.
+    ///
+    /// Another program can keep the card busy, so that the first picture takes up to `limit`
+    /// although the driver works. `busy` is called once as soon as that is likely.
+    pub async fn open_within(
+        self,
+        quality: Quality,
+        limit: Duration,
+        busy: impl FnOnce(),
+    ) -> Result<Gpu, GpuError> {
         let adapter = self.adapter().await?;
         let info = adapter.get_info();
         let Started {
@@ -549,7 +564,7 @@ impl Connection {
             health,
             renderer,
             abilities,
-        } = start(&adapter, quality).await?;
+        } = start_within(&adapter, quality, limit, busy).await?;
         let mut config = self
             .surface
             .get_default_config(&adapter, 1, 1)
@@ -590,6 +605,15 @@ pub(crate) struct Started {
 }
 
 pub(crate) async fn start(adapter: &wgpu::Adapter, quality: Quality) -> Result<Started, GpuError> {
+    start_within(adapter, quality, TRIAL, || {}).await
+}
+
+async fn start_within(
+    adapter: &wgpu::Adapter,
+    quality: Quality,
+    limit: Duration,
+    busy: impl FnOnce(),
+) -> Result<Started, GpuError> {
     let abilities = Abilities::of(adapter);
     let limits = [
         wgpu::Limits::default(),
@@ -609,7 +633,8 @@ pub(crate) async fn start(adapter: &wgpu::Adapter, quality: Quality) -> Result<S
         })
         .await?;
     let health = Health::watch(&device);
-    let first = || trial(&device, &queue, &health, quality, abilities.samples.clone());
+    let samples = abilities.samples.clone();
+    let first = || trial(&device, &queue, &health, quality, samples, limit, busy);
     let mut renderer = health.guard(first)??;
     renderer.set_timing(&device, &queue, true);
     Ok(Started {
@@ -628,6 +653,8 @@ fn trial(
     health: &Health,
     quality: Quality,
     samples: Vec<u32>,
+    limit: Duration,
+    busy: impl FnOnce(),
 ) -> Result<SceneRenderer, GpuError> {
     let mut renderer = SceneRenderer::with_quality(device, [TRIAL_SIDE; 2], quality, samples)?;
     health.check()?;
@@ -672,12 +699,19 @@ fn trial(
         .map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result.is_ok());
         });
-    let finished = device.poll(wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: Some(TRIAL),
-    });
+    let wait = |time| {
+        let all = wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(time),
+        };
+        // A device that disappeared does not finish anything either. It has its own error.
+        device.poll(all).is_ok() || health.check().is_err()
+    };
+    let finished = patiently(wait, limit, busy);
     health.check()?;
-    finished.map_err(|_| GpuError::Silent)?;
+    if !finished {
+        return Err(GpuError::Silent);
+    }
     if receiver.try_recv() != Ok(true) {
         return Err(GpuError::Silent);
     }
@@ -685,6 +719,17 @@ fn trial(
         return Err(GpuError::Wrong);
     }
     Ok(renderer)
+}
+
+/// Call `wait` with the time it may take, and `busy` before a wait that is longer than usual.
+/// Returns whether the work is done.
+fn patiently(wait: impl Fn(Duration) -> bool, limit: Duration, busy: impl FnOnce()) -> bool {
+    let first = USUAL.min(limit);
+    wait(first)
+        || limit > first && {
+            busy();
+            wait(limit - first)
+        }
 }
 
 /// Whether the first picture has a bright object in the middle and a dark sky in the corner.
@@ -795,6 +840,36 @@ mod tests {
     use super::*;
 
     const WINDOWS: &[Api] = &[Api::Vulkan, Api::Dx12];
+
+    /// Wait for work that takes `work`, and return what happened.
+    fn waited(work: Duration, limit: Duration) -> (bool, bool, Duration) {
+        let (spent, told) = (
+            std::cell::Cell::new(Duration::ZERO),
+            std::cell::Cell::new(false),
+        );
+        let done = patiently(
+            |time| {
+                let now = spent.get() + time;
+                spent.set(now.min(work));
+                now >= work
+            },
+            limit,
+            || told.set(true),
+        );
+        (done, told.get(), spent.get())
+    }
+
+    #[test]
+    fn a_busy_card_gets_time_and_is_named_as_the_reason() {
+        let second = Duration::from_secs(1);
+        // Usual work says nothing.
+        assert_eq!(waited(second, second * 60), (true, false, second));
+        // Another program is in front.
+        assert_eq!(waited(second * 28, second * 60), (true, true, second * 28));
+        // Nobody waits for ever, and never longer than allowed.
+        assert_eq!(waited(second * 90, second * 60), (false, true, second * 60));
+        assert_eq!(waited(second * 90, second), (false, false, second));
+    }
 
     fn card(vendor: u32, device: u32, name: &str) -> CardId {
         CardId {

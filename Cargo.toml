@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 rengine_core = { path = "crates/rengine_core" }
 rengine_assets = { path = "crates/rengine_assets" }
+rengine_canvas = { path = "crates/rengine_canvas" }
 rengine_ecs = { path = "crates/rengine_ecs" }
 rengine_render = { path = "crates/rengine_render" }
 rengine_ui = { path = "crates/rengine_ui" }
@@ -57,6 +58,10 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 unimplemented = "deny"
+
+# Without it the first picture of a debug build of the editor would take seconds.
+[profile.dev.package.rengine_canvas]
+opt-level = 3
 
 # The programs of the Windows Setup, built by `cargo run -p rengine_package`.
 [profile.dist]

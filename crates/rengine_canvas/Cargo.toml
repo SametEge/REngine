@@ -1,0 +1,15 @@
+[package]
+name = "rengine_canvas"
+description = "Panels painted by the processor, for a window without a graphics driver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Setup uses it without the graphics of the editor.
+egui = { version = "0.33.3", default-features = false }

@@ -19,6 +19,8 @@ use crate::EditorSession;
 
 /// Longest wait for the last picture of a device that ends. A working card needs milliseconds.
 const FAREWELL: Duration = Duration::from_millis(500);
+/// Longest wait for a busy card before the window looks at its events again.
+const BREATH: Duration = Duration::from_millis(50);
 
 /// The remains of a device. Waiting for its last work can take seconds, so [`super::start`]
 /// drops it on another thread.
@@ -46,6 +48,13 @@ pub(crate) struct Drawn {
     pub submitted: Instant,
 }
 
+/// Work that a device finishes in this order.
+#[derive(Default)]
+struct Queue {
+    older: Option<wgpu::SubmissionIndex>,
+    newer: Option<wgpu::SubmissionIndex>,
+}
+
 /// The parts of a device that take part in drawing.
 pub(crate) struct Canvas<'a> {
     pub device: &'a wgpu::Device,
@@ -70,6 +79,8 @@ pub(crate) struct Screen {
     gpu: Gpu,
     ui: EditorUi,
     viewport: Viewport,
+    /// The last two pictures, as far as the card still draws them.
+    queue: Queue,
 }
 
 impl Screen {
@@ -81,7 +92,12 @@ impl Screen {
             prepare(&gpu.device, &mut gpu.renderer, format, quality)
         })?;
         health.check()?;
-        Ok(Self { gpu, ui, viewport })
+        Ok(Self {
+            gpu,
+            ui,
+            viewport,
+            queue: Queue::default(),
+        })
     }
 
     /// Describe the device for the settings.
@@ -101,13 +117,29 @@ impl Screen {
 
     /// Take the window over. The previous device must have left it.
     pub fn attach(&mut self, size: PhysicalSize<u32>, images: &Images) -> Result<(), Fault> {
-        self.resize(size)?;
+        // The worker has done this already if no other device was in the window.
+        if self.size() != [size.width, size.height] {
+            self.resize(size)?;
+        }
         let Self { gpu, ui, .. } = self;
         gpu.health
             .guard(|| images.restore(&mut ui.renderer, &gpu.device, &gpu.queue))?;
         gpu.health.check()
     }
 
+    /// Whether the card is at most one picture behind. Otherwise it gets a moment, and after that
+    /// the window has to see its events. The driver would keep the window waiting much longer.
+    pub fn keeps_up(&mut self) -> bool {
+        done(&self.gpu, &mut self.queue.older)
+    }
+
+    /// Whether the card has finished every picture. Another size waits for that inside the driver,
+    /// so ask here before. It gets a moment as well.
+    pub fn rests(&mut self) -> bool {
+        done(&self.gpu, &mut self.queue.newer)
+    }
+
+    /// Give the pictures of the window another size.
     pub fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), Fault> {
         let health = self.gpu.health.clone();
         health.guard(|| self.gpu.resize(size.width, size.height))
@@ -133,8 +165,13 @@ impl Screen {
         content: &Content<'_>,
     ) -> Result<Drawn, Fault> {
         let size = self.size();
-        let Self { gpu, ui, viewport } = self;
-        let scene = gpu.health.guard(|| {
+        let Self {
+            gpu,
+            ui,
+            viewport,
+            queue,
+        } = self;
+        let (scene, work) = gpu.health.guard(|| {
             let canvas = Canvas {
                 device: &gpu.device,
                 queue: &gpu.queue,
@@ -145,6 +182,7 @@ impl Screen {
             canvas.draw(&picture.view, size, content)
         })?;
         let submitted = Instant::now();
+        queue.older = queue.newer.replace(work);
         window.pre_present_notify();
         picture.present()?;
         Ok(Drawn { scene, submitted })
@@ -193,6 +231,24 @@ impl Screen {
     }
 }
 
+/// Wait a moment for one picture and forget it as soon as it is finished.
+fn done(gpu: &Gpu, work: &mut Option<wgpu::SubmissionIndex>) -> bool {
+    let Some(index) = work else {
+        return true;
+    };
+    let wait = wgpu::PollType::Wait {
+        submission_index: Some(index.clone()),
+        timeout: Some(BREATH),
+    };
+    // A device that failed has nothing to wait for. The next picture reports it.
+    let answer = gpu.health.guard(|| gpu.device.poll(wait));
+    let busy = matches!(answer, Ok(Err(wgpu::PollError::Timeout)));
+    if !busy {
+        *work = None;
+    }
+    !busy
+}
+
 /// Create the resources of the panels and show the scene as one of their images.
 pub(crate) fn prepare(
     device: &wgpu::Device,
@@ -220,7 +276,7 @@ impl Canvas<'_> {
         target: &wgpu::TextureView,
         size: [u32; 2],
         content: &Content<'_>,
-    ) -> Result<(), RenderError> {
+    ) -> (Result<(), RenderError>, wgpu::SubmissionIndex) {
         self.adapt(content);
         let mut encoder = self
             .device
@@ -259,12 +315,13 @@ impl Canvas<'_> {
             ..Default::default()
         });
         panels.render(&mut pass.forget_lifetime(), content.panels, &screen);
-        self.queue
+        let work = self
+            .queue
             .submit(commands.into_iter().chain([encoder.finish()]));
         for id in &content.images.free {
             panels.free_texture(id);
         }
-        scene
+        (scene, work)
     }
 
     /// Follow the size of the viewport and the settings.

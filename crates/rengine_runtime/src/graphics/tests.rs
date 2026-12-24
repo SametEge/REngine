@@ -1231,3 +1231,104 @@ fn no_order_of_events_leaves_the_editor_without_a_picture() -> Test {
     assert!(broken.is_empty(), "{broken:#?}");
     Ok(())
 }
+
+#[test]
+fn a_start_without_a_card_keeps_the_painted_panels_and_goes_on_trying() {
+    let mut pc = Computer::new(None);
+    pc.graphics.painted(true);
+    pc.break_cards(&["RTX", "Radeon", "WARP"]);
+    pc.graphics.begin();
+    assert_eq!(pc.view().waiting, Some(Waiting::Opening));
+    pc.run();
+    // The person can have unsaved work in the panels by now.
+    assert_eq!(pc.graphics.take_fatal(), None);
+    assert_eq!(pc.told().as_deref(), Some(PLAIN));
+    let refused = |view: View| view.reason.is_some_and(|text| text.contains("refused"));
+    assert!(refused(pc.view()));
+    assert_eq!(pc.view().waiting, Some(Waiting::Failed));
+    pc.wait(PAUSE);
+    assert_eq!((pc.drawing(), pc.told()), (None, None), "told once");
+    assert_eq!(pc.view().waiting, Some(Waiting::Failed));
+    pc.broken.clear();
+    pc.wait(PAUSE);
+    pc.draws("RTX", Api::Vulkan);
+    assert_eq!((pc.view().waiting, pc.view().reason), (None, None));
+}
+
+#[test]
+fn a_device_that_fails_in_front_of_painted_panels_ends_nothing() {
+    let mut pc = Computer::new(None);
+    pc.graphics.painted(true);
+    pc.graphics.begin();
+    assert!(!pc.graphics.proving());
+    pc.run();
+    // The window draws the next pictures without anybody touching it.
+    assert!(pc.graphics.proving());
+    pc.draw(PROOF.into());
+    assert!(!pc.graphics.proving());
+    for _ in 0..50 {
+        pc.fail(&Fault::Memory);
+    }
+    assert_eq!(pc.graphics.take_fatal(), None);
+    pc.wait(PAUSE);
+    pc.draws("RTX", Api::Vulkan);
+}
+
+#[test]
+fn a_busy_card_is_neither_given_up_nor_blamed() -> Test {
+    let dir = tempfile::tempdir()?;
+    let mut pc = Computer::new(Some(dir.path()));
+    pc.graphics.painted(true);
+    pc.graphics.begin();
+    let job = pc.graphics.next(pc.now).ok_or("no job")?;
+    pc.graphics.guard().arm(Api::Vulkan);
+    pc.graphics.busy(job.number);
+    assert_eq!(pc.view().waiting, Some(Waiting::Busy));
+    assert_eq!(pc.graphics.wake(), None);
+    pc.wait(PATIENCE * 2);
+    assert!(pc.graphics.expects(job.number));
+    assert!(pc.work(job));
+    pc.draws("RTX", Api::Vulkan);
+    pc.draw(3);
+    assert_eq!((pc.view().waiting, pc.view().skipped), (None, vec![]));
+    drop(pc);
+
+    // Somebody who does not want to wait closes the window.
+    let mut pc = Computer::new(Some(dir.path()));
+    pc.graphics.begin();
+    let begin = Instant::now().checked_sub(PATIENCE / 2);
+    let job = pc.graphics.next(begin.ok_or("the system just booted")?);
+    pc.graphics.guard().arm(Api::Vulkan);
+    pc.graphics.busy(job.ok_or("no job")?.number);
+    drop(pc);
+    assert_eq!(Guard::open(Some(dir.path())).skipped(), []);
+    Ok(())
+}
+
+#[test]
+fn another_card_does_not_wait_for_a_busy_one() -> Test {
+    for busy_first in [true, false] {
+        let mut pc = Computer::new(None);
+        pc.graphics.painted(true);
+        pc.graphics.begin();
+        let slow = pc.graphics.next(pc.now).ok_or("no job")?;
+        let ticket = pc.graphics.ticket().ok_or("nothing draws yet")?;
+        assert!(ticket.valid());
+        if busy_first {
+            pc.graphics.busy(slow.number);
+        }
+        pc.click(|s| s.card = Some(id("Radeon")));
+        // The worker finds out about the other card or about the busy one first.
+        if !busy_first {
+            assert!(pc.graphics.next(pc.now).is_none());
+            pc.graphics.busy(slow.number);
+        }
+        pc.run();
+        pc.draws("Radeon", Api::Vulkan);
+        assert!(!ticket.valid(), "only one device can be in the window");
+        assert!(pc.graphics.ticket().is_none());
+        assert!(!pc.work(slow));
+        pc.draws("Radeon", Api::Vulkan);
+    }
+    Ok(())
+}

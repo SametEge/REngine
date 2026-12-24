@@ -13,7 +13,7 @@ use crate::{
     EditorError, EditorSession,
     graphics::{
         Retired,
-        start::{self, Event},
+        start::{self, Event, Farewell},
     },
 };
 
@@ -56,6 +56,12 @@ impl Desktop {
         match event {
             Event::Cards(cards) => self.graphics.found(cards),
             Event::Failed(number, error) => self.graphics.failed(number, error),
+            Event::Busy(number) => {
+                self.graphics.busy(number);
+                if let WindowState::Active { window, .. } = &self.state {
+                    window.request_redraw();
+                }
+            }
             Event::Loaded(job, driver) => {
                 let number = job.number;
                 let window = match &self.state {
@@ -65,9 +71,11 @@ impl Desktop {
                     // Nobody waits for it any more.
                     _ => return start::dispose(Box::new(driver)),
                 };
+                let place = self.graphics.ticket();
+                let place = place.map(|ticket| (window.inner_size(), ticket));
                 let bound = driver.bind(window).map_err(|error| error.to_string());
                 let opening = bound.and_then(|connection| {
-                    let started = start::open(job, connection, self.sender());
+                    let started = start::open(job, connection, place, self.sender());
                     started.map_err(|error| error.to_string())
                 });
                 if let Err(error) = opening {
@@ -146,11 +154,13 @@ impl Desktop {
 
     /// End the device before its window. A driver that does not answer any more must neither
     /// keep the window on the screen nor turn the end of the editor into a crash.
-    pub(super) fn end_device(&mut self) {
-        if let WindowState::Active { window, frame, .. } = &mut self.state {
-            window.set_visible(false);
-            start::drop_quietly(frame.detach());
-        }
+    pub(super) fn end_device(&mut self) -> Option<Farewell> {
+        let WindowState::Active { window, frame, .. } = &mut self.state else {
+            return None;
+        };
+        window.set_visible(false);
+        let screen = frame.leave()?;
+        Some(start::end(move || drop(screen.retire())))
     }
 
     /// Say something in the title, which is all that a window without a picture still has.
@@ -161,7 +171,7 @@ impl Desktop {
         }
     }
 
-    fn sender(&self) -> impl FnOnce(Event) + Send + 'static {
+    fn sender(&self) -> impl Fn(Event) + Send + 'static {
         let proxy = self.proxy.clone();
         move |event| {
             // Without an event loop the event ends here, together with its device.

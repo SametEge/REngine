@@ -846,6 +846,16 @@ fn viewport(
         Color32::WHITE,
     );
     let overlay = p.add(egui::Shape::Noop);
+    if let Some(waiting) = model.home.graphics.waiting {
+        let text = p.layout(
+            waiting.text().to_owned(),
+            FontId::proportional(15.),
+            MID,
+            (r.width() - 44.).clamp(90., 460.),
+        );
+        let place = Rect::from_center_size(r.center(), text.size());
+        p.galley(place.min, text, MID);
+    }
     if !model.read_only() {
         hit.context_menu(|ui| {
             if let Some(id) = model.selected {

@@ -16,6 +16,7 @@ egui = { version = "0.33.3", default-features = false }
 epaint_default_fonts = "0.33.3"
 flate2 = "1.1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+rengine_canvas.workspace = true
 semver = { version = "1", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true

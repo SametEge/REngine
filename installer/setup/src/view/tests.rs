@@ -8,13 +8,13 @@ use std::{
 };
 
 use egui::{Modifiers, PointerButton, Pos2, Shape, ViewportId, epaint::ClippedShape};
+use rengine_canvas::{Canvas, Painter};
 use semver::Version;
 
 use super::*;
 use crate::{
     error::{FolderProblem, Note},
     install::tests::{Desk, version_1},
-    paint::{Canvas, Painter},
     session::tests::{busy, finish, session},
     system::EDITOR,
 };

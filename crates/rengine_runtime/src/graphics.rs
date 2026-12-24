@@ -11,6 +11,7 @@ mod memory;
 mod numbers;
 pub(crate) mod pace;
 mod screen;
+mod sketch;
 pub(crate) mod start;
 mod store;
 mod textures;
@@ -18,6 +19,10 @@ mod textures;
 use std::{
     collections::VecDeque,
     path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -29,7 +34,7 @@ use rengine_ui::{
     Notice,
     graphics::{
         Active, Api, Card, CardId, Command, Kind, Level, Memory, Quality, Settings, Shadows,
-        Support, Upscaler, View,
+        Support, Upscaler, View, Waiting,
     },
 };
 
@@ -38,6 +43,7 @@ pub(crate) use numbers::Shown;
 #[cfg(test)]
 pub(crate) use screen::{Canvas, Viewport, prepare};
 pub(crate) use screen::{Content, Retired, Screen};
+pub(crate) use sketch::Sketch;
 pub(crate) use textures::Images;
 
 use guard::Guard;
@@ -126,6 +132,20 @@ struct Flight {
     since: Instant,
     /// The goal changed in the meantime.
     stale: bool,
+    /// The driver works, but the card has other work in front of ours.
+    busy: bool,
+}
+
+/// Tells a worker whether its job still counts, because only one device can be in the window.
+pub(crate) struct Ticket {
+    number: u32,
+    current: Arc<AtomicU32>,
+}
+
+impl Ticket {
+    pub fn valid(&self) -> bool {
+        self.current.load(Ordering::Acquire) == self.number
+    }
 }
 
 /// The device that draws.
@@ -149,6 +169,10 @@ pub(crate) struct Graphics {
     series: Option<Series>,
     flight: Option<Flight>,
     number: u32,
+    /// Number of the job that may take the window, or zero.
+    current: Arc<AtomicU32>,
+    /// The processor paints the panels until a device does. So nothing has to end without one.
+    painted: bool,
     /// End of the time to confirm the device.
     trial: Option<Instant>,
     /// Best quality that the computer can bear after a failure.
@@ -207,6 +231,8 @@ impl Graphics {
             series: None,
             flight: None,
             number: 0,
+            current: Arc::default(),
+            painted: false,
             trial: None,
             cap: None,
             avoid: vec![],
@@ -237,11 +263,16 @@ impl Graphics {
         self.series = Some(self.series(Cause::Start));
     }
 
+    /// Whether a person sees the panels without a device, and can work with them.
+    pub fn painted(&mut self, painted: bool) {
+        self.painted = painted;
+    }
+
     /// The system took the window away. Whatever a worker opens now belongs to the old one.
     pub fn end(&mut self) {
         self.remove();
         self.series = None;
-        self.flight = None;
+        self.abandon();
         self.trial = None;
         self.again = None;
         (self.seen, self.taken) = (false, false);
@@ -265,6 +296,11 @@ impl Graphics {
             trial: self.trial.map(|end| {
                 let left = end.saturating_duration_since(now).as_secs_f32().ceil();
                 (left as u8).max(1)
+            }),
+            waiting: (self.painted && self.device.is_none()).then(|| match &self.flight {
+                Some(flight) if flight.busy => Waiting::Busy,
+                _ if self.view.reason.is_some() => Waiting::Failed,
+                _ => Waiting::Opening,
             }),
             ..self.view.clone()
         }
@@ -304,13 +340,15 @@ impl Graphics {
             self.settle();
             return None;
         };
-        self.number = self.number.wrapping_add(1);
+        self.number = self.number.wrapping_add(1).max(1);
+        self.current.store(self.number, Ordering::Release);
         self.flight = Some(Flight {
             number: self.number,
             api: convert::api(attempt.api),
             wish: self.wish.clone(),
             since: now,
             stale: false,
+            busy: false,
         });
         Some(Job {
             number: self.number,
@@ -319,9 +357,43 @@ impl Graphics {
         })
     }
 
+    /// Whether a new device still has to show that it can draw several pictures. Until then the
+    /// end of the program would count against its driver.
+    pub fn proving(&self) -> bool {
+        (self.device.as_ref()).is_some_and(|device| device.pictures < PROOF)
+    }
+
     /// Whether somebody still waits for this job.
     pub fn expects(&self, number: u32) -> bool {
         self.flight.as_ref().is_some_and(|f| f.number == number)
+    }
+
+    /// The right of the current job to take the window. None if a device is there already.
+    pub fn ticket(&self) -> Option<Ticket> {
+        let flight = self.flight.as_ref().filter(|_| self.blind())?;
+        Some(Ticket {
+            number: flight.number,
+            current: Arc::clone(&self.current),
+        })
+    }
+
+    /// The driver of this job works, but the card has other work in front of the first picture.
+    pub fn busy(&mut self, number: u32) {
+        let Some(flight) = self.flight.as_mut().filter(|f| f.number == number) else {
+            return;
+        };
+        flight.busy = true;
+        if flight.stale {
+            self.abandon();
+        }
+    }
+
+    /// Nobody waits for the current job any more. Another one can start beside it.
+    fn abandon(&mut self) {
+        self.current.store(0, Ordering::Release);
+        if let Some(flight) = self.flight.take() {
+            self.finish(flight.api);
+        }
     }
 
     /// A worker opened a device. Returns whether that shall draw from now on.
@@ -387,6 +459,7 @@ impl Graphics {
         let Some(flight) = self.flight.take_if(|flight| flight.number == number) else {
             return;
         };
+        self.current.store(0, Ordering::Release);
         self.finish(flight.api);
         if let Some(series) = self.series.as_mut().filter(|_| !flight.stale) {
             series.failures.push(error);
@@ -436,7 +509,7 @@ impl Graphics {
                 self.avoid.push(api);
                 self.view.reason = Some(fault.to_string());
             }
-        } else if !self.seen {
+        } else if !self.seen && !self.painted {
             self.fatal = Some(fault.to_string());
             return;
         } else if !self.plain {
@@ -484,7 +557,7 @@ impl Graphics {
         if self.trial.is_some_and(|end| now >= end) {
             self.back();
         }
-        let hangs = |flight: &&Flight| now >= flight.since + PATIENCE;
+        let hangs = |flight: &&Flight| !flight.busy && now >= flight.since + PATIENCE;
         if let Some((number, api)) = (self.flight.as_ref())
             .filter(hangs)
             .map(|flight| (flight.number, flight.api))
@@ -525,7 +598,8 @@ impl Graphics {
 
     /// When [`Self::tick`] has something to do without another event.
     pub fn wake(&self) -> Option<Instant> {
-        let flight = self.flight.as_ref().map(|flight| flight.since + PATIENCE);
+        let flight = self.flight.as_ref().filter(|flight| !flight.busy);
+        let flight = flight.map(|flight| flight.since + PATIENCE);
         let search = match self.search {
             Search::Running(since) => Some(since + PATIENCE),
             Search::Idle | Search::Wanted => None,
@@ -660,6 +734,12 @@ impl Graphics {
         };
         let first = series.failures.first().cloned();
         match series.cause {
+            Cause::Start if self.painted => {
+                // The person can already have work in the panels. The card may only be busy.
+                self.view.reason = first.or_else(|| Some(SILENT.into()));
+                self.again = Some(now + PAUSE);
+                self.say(Notice::error(PLAIN));
+            }
             Cause::Start => {
                 self.fatal = Some(if series.failures.is_empty() {
                     SILENT.into()
@@ -820,8 +900,10 @@ impl Graphics {
                 self.store.run(move || guard.forgive(api));
             }
         }
-        if let Some(flight) = &mut self.flight {
-            flight.stale = true;
+        match &mut self.flight {
+            Some(flight) if flight.busy => self.abandon(),
+            Some(flight) => flight.stale = true,
+            None => {}
         }
         self.series = None;
         self.lost = None;
@@ -884,7 +966,7 @@ impl Graphics {
 impl Drop for Graphics {
     fn drop(&mut self) {
         // Somebody who closes the window because a driver hangs must not wait for it again.
-        let hangs = |flight: &Flight| flight.since.elapsed() > PATIENCE / 3;
+        let hangs = |flight: &Flight| !flight.busy && flight.since.elapsed() > PATIENCE / 3;
         if !self.flight.as_ref().is_some_and(hangs) {
             self.guard.close();
         }

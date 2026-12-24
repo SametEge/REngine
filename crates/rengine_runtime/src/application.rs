@@ -18,7 +18,7 @@ use winit::{
 use crate::{
     EditorError, EditorSession,
     frame::Frame,
-    graphics::{Graphics, pace, start},
+    graphics::{Graphics, Sketch, pace, start},
     startup::{Arrival, Handle},
 };
 
@@ -82,7 +82,9 @@ impl Desktop {
             .with_title("REngine")
             .with_theme(Some(winit::window::Theme::Dark))
             .with_inner_size(LogicalSize::new(1360., 800.))
-            .with_min_inner_size(LogicalSize::new(900., 540.));
+            .with_min_inner_size(LogicalSize::new(900., 540.))
+            // It appears with its first picture.
+            .with_visible(false);
         #[cfg(target_os = "windows")]
         {
             use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
@@ -121,13 +123,29 @@ impl Desktop {
         {
             self.session.window = Some(window.clone());
         }
+        #[cfg(windows)]
+        let sketch = Sketch::new(events, &window);
+        #[cfg(not(windows))]
+        let sketch: Option<Sketch> = None;
+        let mut frame = Box::new(Frame::new(&window, sketch));
+        self.graphics.painted(frame.shows());
+        self.graphics.begin();
+        // The driver loads on its own thread while this one paints the panels.
+        self.open_devices(events, None);
+        let _ = frame.draw(
+            &window,
+            &mut self.session,
+            &mut self.panels,
+            &mut self.graphics,
+            Instant::now(),
+        );
+        window.set_visible(true);
+        window.request_redraw();
         self.state = WindowState::Active {
-            frame: Box::new(Frame::new(&window)),
+            frame,
             window,
             occluded: false,
         };
-        self.graphics.begin();
-        self.open_devices(events, None);
         Ok(())
     }
 
@@ -251,7 +269,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
         // These transitions must run even during setup or when a widget owns keyboard focus.
         match event {
             // Without a picture nobody could answer the question about unsaved work.
-            WindowEvent::CloseRequested if self.graphics.blind() => {
+            WindowEvent::CloseRequested if !frame.shows() => {
                 if self.close_blind() {
                     events.exit();
                 }
@@ -324,7 +342,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
                         return;
                     }
                 }
-                let period = pace::period(self.graphics.settings().limit);
+                let period = pace::period(self.graphics.settings().limit).max(frame.pause());
                 self.next_frame = pace::after(due, start, period);
             }
             WindowEvent::RedrawRequested => {}
@@ -348,6 +366,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
             let context = frame.input.egui_ctx();
             let animated = window.has_focus()
                 || now < self.awake_until
+                || self.graphics.proving()
                 || self.session.play.is_some()
                 || self.session.files.view.importing
                 || self.session.room.lively()
@@ -421,9 +440,15 @@ pub fn run(project: Option<PathBuf>, ready: impl FnOnce(Handle)) -> Result<(), E
         let _ = desktop.proxy.send_event(UserEvent::Arrive(first));
     }
     let result = events.run_app(&mut desktop);
-    desktop.end_device();
+    let device = desktop.end_device();
+    let error = desktop.error.take();
+    // The files of the person are finished while the device ends.
+    drop(desktop);
+    if let Some(device) = device {
+        device.wait();
+    }
     result?;
-    desktop.error.map_or(Ok(()), Err)
+    error.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

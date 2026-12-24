@@ -14,6 +14,7 @@ use std::{
 };
 
 use egui::ViewportId;
+use rengine_canvas::{Canvas, Painter};
 use softbuffer::Surface;
 use winit::{
     application::ApplicationHandler,
@@ -26,7 +27,6 @@ use winit::{
 
 use crate::{
     error::SetupError,
-    paint::{Canvas, Painter},
     session::{Action, Notify, Page, Session},
     text::Language,
     view::{SIZE, View},

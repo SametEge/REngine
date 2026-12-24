@@ -198,7 +198,9 @@ impl Stage {
             ui: &mut self.ui,
             viewport: &mut self.viewport,
         };
-        canvas.draw(&self.target.create_view(&Default::default()), SIZE, content)?;
+        canvas
+            .draw(&self.target.create_view(&Default::default()), SIZE, content)
+            .0?;
         let stride = (SIZE[0] * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Editor picture"),
@@ -353,5 +355,60 @@ fn another_device_goes_on_with_the_same_picture_of_the_editor() -> Test {
         picture
     };
     assert_eq!(difference(&outside(&sharp[0]), &outside(&plain[0])), 0.);
+    Ok(())
+}
+
+/// The first pictures of the window, long before the driver of the card is ready.
+#[cfg(windows)]
+#[test]
+fn the_processor_shows_the_panels_before_any_device_draws() -> Test {
+    use rengine_canvas::{Canvas, Painter};
+    const SIDE: [usize; 2] = [900, 540];
+    let mut graphics = Graphics::open(None);
+    graphics.painted(true);
+    graphics.begin();
+    let mut session = EditorSession::starter()?;
+    let mut panels = Panels::default();
+    let context = Context::default();
+    let (mut painter, mut canvas) = (Painter::default(), Canvas::default());
+    let mut show = |session: &mut EditorSession, graphics: &mut Graphics| {
+        present_settings(session, graphics, Instant::now());
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 540.))),
+            ..Default::default()
+        };
+        let (output, viewport) = editor_pass(
+            session,
+            &mut panels,
+            Duration::from_millis(40),
+            &context,
+            NO_SCENE,
+            (raw, None),
+            &mut vec![],
+        );
+        canvas.reset(SIDE[0], SIDE[1]);
+        let shapes = context.tessellate(output.shapes, 1.);
+        painter.paint(&mut canvas, &output.textures_delta, &shapes, 1.);
+        // Bright pixels are texts and symbols. The panels themselves are dark.
+        let bright = |area: Rect| {
+            let inside = |n: usize| area.contains(pos2((n % SIDE[0]) as f32, (n / SIDE[0]) as f32));
+            let pixels = canvas.pixels.iter().enumerate();
+            pixels.filter(|(n, p)| inside(*n) && p.g() > 110).count()
+        };
+        let header = bright(Rect::from_min_max(pos2(0., 0.), pos2(900., 44.)));
+        let middle = Rect::from_center_size(viewport.center(), vec2(300., 60.));
+        (header, bright(middle))
+    };
+    // The first frames settle the sizes of the panels.
+    show(&mut session, &mut graphics);
+    let (header, middle) = show(&mut session, &mut graphics);
+    assert!(header > 300, "no header: {header}");
+    // The explanation leaves with the first device. The handles of the selection stay.
+    graphics.painted(false);
+    let (_, handles) = show(&mut session, &mut graphics);
+    assert!(
+        middle > handles + 200,
+        "nothing explains the empty view: {middle} and {handles}"
+    );
     Ok(())
 }

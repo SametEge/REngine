@@ -41,4 +41,6 @@ image = { version = "0.25.10", default-features = false, features = ["png","jpeg
 
 [target.'cfg(windows)'.dependencies]
 device_query = "4.0.1"
+rengine_canvas.workspace = true
 rfd = "0.18"
+softbuffer = { version = "0.4.8", default-features = false }
