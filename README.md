@@ -345,4 +345,6 @@ cargo run --locked -p rengine_editor
 - [How to contribute](CONTRIBUTING.md): build, test, translate and send a change.
 - [How to report a security problem](SECURITY.md).
 
+Thanks to [Mustafa](https://github.com/mustafaeneskayaeng), who found gaps in the skills, the AI connections, the logos and the interface of REngine.
+
 REngine is free. You can use it under the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer.

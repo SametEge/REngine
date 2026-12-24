@@ -343,4 +343,6 @@ cargo run --locked -p rengine_editor
 - [Katkıda bulun](CONTRIBUTING.md): derleme, test, çeviri ve değişiklik gönderme (İngilizce).
 - [Güvenlik açığı bildir](SECURITY.md) (İngilizce).
 
+REngine'in becerilerindeki, yapay zekâ bağlantılarındaki, logolarındaki ve arayüzündeki eksikleri bulan [Mustafa](https://github.com/mustafaeneskayaeng)'ya teşekkürler.
+
 REngine ücretsizdir. [MIT Lisansı](LICENSE-MIT) ile [Apache Lisansı 2.0](LICENSE-APACHE) arasından istediğini seçebilirsin.
