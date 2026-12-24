@@ -207,6 +207,7 @@ pub(crate) enum Dialog {
     Settings,
     Room,
     Account,
+    Connect,
     Snapshot,
     Drafts,
     Review,
@@ -233,6 +234,7 @@ pub struct Panels {
     pub(crate) preview: String,
     pub(super) ai: crate::assistant::Assistant,
     pub(crate) skills: crate::skills::State,
+    pub(crate) connect: crate::connect::State,
     pub(super) draft: String,
     pub(super) drafts: Vec<String>,
     pub(crate) export: crate::export::Form,
@@ -272,6 +274,7 @@ impl Panels {
         }
         self.hub.project_title = model.home.name().into();
         self.skills.begin(&model.home.skills);
+        self.resume_connect(&model);
         if self.dialog.is_none()
             && !model.playing
             && model.assistant.review.is_none()
@@ -317,6 +320,9 @@ impl Panels {
         if model.assistant.review.as_ref().is_some_and(|r| !r.preview) {
             self.ai.clear_key(ctx);
             self.dialog = Some(Dialog::Review);
+        } else if model.assistant.review.is_none() && matches!(self.dialog, Some(Dialog::Review)) {
+            // A program can withdraw its own proposal.
+            self.dialog = None;
         }
         if let Some(dialog) = self.dialog {
             self.modal(ctx, dialog, &model);
@@ -586,7 +592,11 @@ impl Panels {
             Rect::from_min_size(pos2(r.right() - 48., y - 16.), vec2(32., 32.)),
             model,
         );
-        let compact = r.width() < 790.;
+        // Two buttons lose their words before the export or a connected program loses its place.
+        let room_width = 83.;
+        let free = r.right() - modes.right() - 118. - 56. - room_width - 24.;
+        let sign = crate::connect::sign_width(ui, &model.home.connect);
+        let compact = r.width() < 790. || free < crate::export::NARROW + sign;
         let w = if compact { 35. } else { 118. };
         let account = Rect::from_min_size(pos2(r.right() - w - 56., y - 16.), vec2(w, 32.));
         if button(
@@ -610,7 +620,7 @@ impl Panels {
             self.ai.usage_tab(ui.ctx());
             self.dialog = Some(Dialog::Account);
         }
-        let room_width = if compact { 35. } else { 83. };
+        let room_width = if compact { 35. } else { room_width };
         let room = Rect::from_min_size(
             account.min - vec2(room_width + 8., 0.),
             vec2(room_width, 32.),
@@ -629,10 +639,11 @@ impl Panels {
             self.dialog = Some(Dialog::Room);
         }
         let space = Rect::from_min_max(
-            pos2(center + 86., room.top()),
-            pos2(room.left() - 8., room.bottom()),
+            pos2(modes.right() + 8., room.top()),
+            room.left_bottom() - vec2(8., 0.),
         );
-        self.export_button(ui, space, model);
+        let space = self.export_button(ui, space, model);
+        self.connect_badge(ui, space, model);
     }
 
     pub(crate) fn modal(&mut self, ctx: &Context, dialog: Dialog, model: &PanelModel<'_>) {
@@ -671,6 +682,7 @@ impl Panels {
             Dialog::Account => return self.ai.accounts(ui, model, self.logo.as_ref()),
             Dialog::Export => return self.export_contents(ui, model),
             Dialog::Skills => return self.skills_contents(ui, model),
+            Dialog::Connect => return self.connect_contents(ui, model),
             Dialog::Room => tr("Room details", "Oda ayrıntıları"),
             Dialog::Review => tr("Review details", "İnceleme ayrıntıları"),
             Dialog::Snapshot => "scene.json",
@@ -712,16 +724,24 @@ impl Panels {
                     "Birlikte düzenleme bu sürümde yok. Projenizi başka kimse göremez.",
                 ));
             }
-            Dialog::Settings | Dialog::Account | Dialog::Export | Dialog::Skills => {}
+            Dialog::Settings
+            | Dialog::Account
+            | Dialog::Export
+            | Dialog::Skills
+            | Dialog::Connect => {}
             Dialog::Review => {
                 if let Some(review) = &model.assistant.review {
+                    let external = model.home.connect.proposal.as_ref();
+                    if let Some(proposal) = external {
+                        crate::connect::headline(ui, proposal);
+                    }
                     ui.strong(crate::locale::feedback(&review.title));
                     egui::ScrollArea::vertical()
                         .max_height(ctx.content_rect().height() * 0.6)
                         .show(ui, |ui| {
-                            ui.label(crate::locale::review_detail(&review.detail));
+                            ui.label(crate::connect::changes(review, &model.home.connect));
                         });
-                    if !review.preview {
+                    if !review.preview || external.is_some() {
                         ui.add_space(10.);
                         ui.horizontal(|ui| {
                             if crate::assistant::primary(
@@ -732,7 +752,12 @@ impl Panels {
                                 self.ai.request = Some(crate::Request::Accept);
                                 ui.close();
                             }
-                            if ui.button(tr("Cancel", "İptal")).clicked() {
+                            let refuse = if review.preview {
+                                tr("Discard", "Vazgeç")
+                            } else {
+                                tr("Cancel", "İptal")
+                            };
+                            if ui.button(refuse).clicked() {
                                 self.ai.request = Some(crate::Request::Cancel);
                                 ui.close();
                             }

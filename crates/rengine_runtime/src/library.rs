@@ -44,14 +44,14 @@ pub(super) enum Target {
     Scene([f32; 3], Option<Id>),
 }
 type Image = (u32, u32, Vec<u8>);
-struct Decoded {
+pub(super) struct Decoded {
     data: Vec<u8>,
-    kind: Kind,
-    model: Option<Arc<Model>>,
+    pub(super) kind: Kind,
+    pub(super) model: Option<Arc<Model>>,
     image: Option<Image>,
     clip: Option<rengine_audio::LocalClip>,
     thumb: ColorImage,
-    digest: [u8; 32],
+    pub(super) digest: [u8; 32],
 }
 struct Job {
     target: Target,
@@ -117,7 +117,7 @@ pub(super) fn kind_of(path: &Path) -> Result<Kind> {
         _ => Err(FORMAT),
     }
 }
-fn read_source(path: &Path, progress: &AtomicU8) -> Result<Vec<u8>> {
+pub(super) fn read_source(path: &Path, progress: &AtomicU8) -> Result<Vec<u8>> {
     let metadata = fs::symlink_metadata(path).map_err(|_| BAD)?;
     if !metadata.is_file() || metadata.len() > MAX_GLB_BYTES as u64 {
         return Err(LIMIT);
@@ -148,7 +148,7 @@ fn read_source(path: &Path, progress: &AtomicU8) -> Result<Vec<u8>> {
 }
 
 /// Decode a file and draw its preview.
-fn decode(data: Vec<u8>) -> Result<Decoded> {
+pub(super) fn decode(data: Vec<u8>) -> Result<Decoded> {
     let media = media::decode(&data)?;
     let kind = media.kind();
     let digest = digest(&data);
@@ -188,7 +188,12 @@ impl Library {
         self.thumbs.remove(&id);
         self.memory.remove(&id);
     }
-    fn insert(&mut self, id: Id, d: Decoded, models: &mut BTreeMap<Id, Arc<Model>>) -> Result<()> {
+    pub fn insert(
+        &mut self,
+        id: Id,
+        d: Decoded,
+        models: &mut BTreeMap<Id, Arc<Model>>,
+    ) -> Result<()> {
         let memory = d.clip.as_ref().map_or(0, |_| d.data.len() * 4)
             + d.image.as_ref().map_or(0, |i| i.2.len())
             + d.model.as_ref().map_or(0, |m| {
@@ -335,7 +340,7 @@ impl EditorSession {
     }
 
     /// Drop decoded files that neither the project nor its history can show again.
-    fn forget_unused_sources(&mut self) {
+    pub(super) fn forget_unused_sources(&mut self) {
         let unused = self
             .library
             .sources
@@ -344,6 +349,7 @@ impl EditorSession {
             .filter(|key| {
                 !self.project.resources().values().any(|r| r.source == *key)
                     && !self.history.retains_source(*key)
+                    && !self.bridge.holds(*key)
             })
             .collect::<Vec<_>>();
         for key in unused {

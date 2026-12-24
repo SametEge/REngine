@@ -7,6 +7,9 @@ use rengine_core::{EntityUid, ProjectSnapshot, Shape};
 use std::path::Path;
 mod export;
 mod graphics;
+
+mod bridge;
+
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 mod skills;
@@ -1196,6 +1199,9 @@ fn every_message_of_the_editor_runtime_has_a_turkish_text() {
         include_str!("../projects.rs"),
         include_str!("../session.rs"),
         include_str!("../skills.rs"),
+        include_str!("../startup.rs"),
+        include_str!("../studio/advice.rs"),
+        include_str!("../studio/external.rs"),
     ] {
         let code = source
             .split("#[cfg(test)]\nmod tests")

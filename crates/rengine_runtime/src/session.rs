@@ -29,6 +29,8 @@ pub struct PlaySession {
     pub clips: ClipPool,
     _playback: Option<rengine_audio::Playback>,
     restore_camera: Camera,
+    /// Time in the game.
+    pub(super) elapsed: Duration,
 }
 
 /// The authoring project and optional local services outlive window recreation.
@@ -59,6 +61,7 @@ pub struct EditorSession {
     pub(super) export: crate::export::Exporter,
     pub(super) flames: Vec<EntityUid>,
     pub(super) clipboard: Vec<(EntityUid, SceneEntity)>,
+    pub(super) bridge: crate::bridge::Bridge,
 }
 
 fn instance(data: &SceneEntity, selected: bool) -> Instance {
@@ -121,6 +124,7 @@ impl EditorSession {
             export: Default::default(),
             flames: initial.flames,
             clipboard: vec![],
+            bridge: Default::default(),
         })
     }
 
@@ -164,6 +168,7 @@ impl EditorSession {
 
     fn toggle_play(&mut self) -> Result<(), EditorError> {
         self.camera.fly = false;
+        self.follow_play();
         if let Some(play) = self.play.take() {
             self.studio.view.controlling_player = false;
             self.camera = play.restore_camera;
@@ -200,6 +205,7 @@ impl EditorSession {
             physics: PhysicsWorld::default(),
             clips: ClipPool::new()?,
             restore_camera,
+            elapsed: Duration::ZERO,
         });
         Ok(())
     }
@@ -809,6 +815,7 @@ impl EditorSession {
     pub(super) fn advance(&mut self, dt: Duration, direction: Vec3) -> Result<(), EditorError> {
         if let Some(play) = &mut self.play {
             play.game.advance(dt, direction, &self.camera.view)?;
+            play.elapsed += dt.min(rengine_ecs::MAX_FRAME_DELTA);
             if self.selected.is_some_and(|id| play.game.collected(id)) {
                 self.selected = None;
                 self.files.view.extra.clear();

@@ -56,6 +56,8 @@ pub(super) enum UserEvent {
     Graphics(start::Event),
     /// A later start, or the project named at the first one.
     Arrive(Arrival),
+    /// An external program asked something. It gets its answer also from a hidden window.
+    Bridge,
 }
 
 struct Desktop {
@@ -209,6 +211,14 @@ impl ApplicationHandler<UserEvent> for Desktop {
         match event {
             UserEvent::Graphics(event) => self.receive(events, event),
             UserEvent::Arrive(arrival) => self.arrive(arrival),
+            UserEvent::Bridge => {
+                if self.session.poll_bridge(&mut self.panels)
+                    && let WindowState::Active { window, .. } = &self.state
+                {
+                    self.awake_until = Instant::now() + LINGER;
+                    window.request_redraw();
+                }
+            }
         }
     }
 
@@ -381,6 +391,13 @@ pub fn run(project: Option<PathBuf>, ready: impl FnOnce(Handle)) -> Result<(), E
     desktop.session.start_projects();
     let characters = desktop.session.studio.character_dir.as_deref();
     desktop.graphics = Graphics::open(characters.and_then(Path::parent));
+    let proxy = std::sync::Mutex::new(events.create_proxy());
+    desktop.session.start_bridge(Arc::new(move || {
+        if let Ok(proxy) = proxy.lock() {
+            // The user may already have closed the application.
+            let _ = proxy.send_event(UserEvent::Bridge);
+        }
+    }));
     desktop.session.grid = desktop.session.studio.view.settings.project.grid;
     if project.is_some() {
         // The window comes first, so that a large project does not delay it.

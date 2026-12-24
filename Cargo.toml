@@ -18,6 +18,7 @@ rengine_ui = { path = "crates/rengine_ui" }
 rengine_audio = { path = "crates/rengine_audio" }
 rengine_game = { path = "crates/rengine_game" }
 rengine_export = { path = "crates/rengine_export" }
+rengine_mcp = { path = "crates/rengine_mcp" }
 rengine_physics = { path = "crates/rengine_physics" }
 rengine_ai = { path = "crates/rengine_ai" }
 rengine_collab = { path = "crates/rengine_collab" }

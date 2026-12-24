@@ -5,6 +5,7 @@ use rengine_core::{OpBatch, ProjectSnapshot};
 
 use crate::{Action, PanelModel, PanelOutput, Panels};
 
+mod connect;
 mod export;
 mod graphics;
 

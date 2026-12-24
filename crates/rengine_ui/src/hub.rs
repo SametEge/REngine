@@ -7,7 +7,7 @@ use crate::{
     controls::*,
     panels::{Dialog, PanelOutput},
 };
-use egui::{Button, Color32, Frame, RichText, ScrollArea, Ui, vec2};
+use egui::{Align, Button, Color32, Frame, Label, Layout, RichText, ScrollArea, Sense, Ui, vec2};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -127,6 +127,8 @@ pub struct View {
     pub export: crate::export::View,
     /// Skills of this project.
     pub skills: crate::skills::View,
+    /// External AI programs.
+    pub connect: crate::connect::View,
 }
 impl View {
     /// Normalized title including the original in-memory example.
@@ -183,6 +185,14 @@ struct Location {
     drives: Vec<char>,
 }
 
+fn first_page(home: &View) -> Page {
+    if home.recent.is_empty() {
+        Page::New
+    } else {
+        Page::Recent
+    }
+}
+
 fn card() -> Frame {
     Frame::new()
         .fill(theme().panel)
@@ -223,6 +233,16 @@ impl Panels {
         self.skills = Default::default();
     }
 
+    /// Lead to the place where a project is opened or created.
+    pub(crate) fn choose_project(&mut self, home: &View) {
+        self.hub.tab = Some(first_page(home));
+        match home.screen {
+            Screen::Welcome => self.file_request = Some(Command::Continue),
+            Screen::Editor => self.file_request = Some(Command::Center),
+            Screen::Center | Screen::Confirm => {}
+        }
+    }
+
     pub(crate) fn connections(&mut self, ui: &mut Ui, model: &PanelModel<'_>) {
         let v = model.assistant;
         let guide = model.home.screen != Screen::Editor;
@@ -248,13 +268,22 @@ impl Panels {
                     )
                 })
             });
+        let programs = crate::connect::summary(&model.home.connect);
+        let untouched = v.accounts.rows.is_empty()
+            && v.active.is_none()
+            && v.meshy.is_none()
+            && programs.is_none();
         let cards = [
             (
                 tr("AI chat", "AI sohbeti"),
-                tr(
-                    "Ask about the scene and review proposed changes.",
-                    "Sahnenle ilgili soru sor veya bir değişiklik iste. Öneriyi inceleyip uygula.",
-                ),
+                if guide {
+                    tr("Chat inside REngine.", "REngine içinde sohbet et.")
+                } else {
+                    tr(
+                        "Ask about the scene and review proposed changes.",
+                        "Sahnenle ilgili soru sor veya bir değişiklik iste. Öneriyi inceleyip uygula.",
+                    )
+                },
                 tr(
                     "ChatGPT (Codex) and OpenRouter use your browser. Claude, OpenAI API and Gemini use API keys.",
                     "ChatGPT (Codex) ve OpenRouter tarayıcıdan açılır. Claude, OpenAI API ve Gemini anahtar kullanır.",
@@ -268,14 +297,43 @@ impl Panels {
                 Icon::Spark,
             ),
             (
-                "Meshy 3D",
+                tr("AI programs", "YZ programları"),
+                if guide {
+                    "Claude Code, Codex, Cursor, Antigravity"
+                } else {
+                    tr(
+                        "Work in the open project from Claude Code, Codex, Cursor or Antigravity.",
+                        "Açık projede kendi Claude Code, Codex, Cursor veya Antigravity sohbetinle çalış.",
+                    )
+                },
                 tr(
-                    "Describe a 3D object or character to generate it. Generation may use credits.",
-                    "Bir nesneyi veya karakteri tarif et, Meshy 3B modelini oluştursun. Üretim kredi kullanabilir.",
+                    "Adds a skill and a local connection. No account needed, you approve every change.",
+                    "Bir skill ve yerel bağlantı ekler. Hesap gerekmez, her değişikliği sen onaylarsın.",
                 ),
+                programs.clone(),
+                if programs.is_some() {
+                    tr("Manage skill", "Skill’i yönet")
+                } else {
+                    tr("Connect skill", "Skill bağla")
+                },
+                Icon::Plug,
+            ),
+            (
+                "Meshy 3D",
+                if guide {
+                    tr(
+                        "Generate 3D models. May use credits.",
+                        "3B model üret. Kredi kullanabilir.",
+                    )
+                } else {
+                    tr(
+                        "Describe a 3D object or character to generate it. Generation may use credits.",
+                        "Bir nesneyi veya karakteri tarif et, Meshy 3B modelini oluştursun. Üretim kredi kullanabilir.",
+                    )
+                },
                 tr(
-                    "Authorize on Meshy’s website. External agent installation is unavailable.",
-                    "Meshy sitesinde izin ver. Harici ajan kurulumu henüz sunulmuyor.",
+                    "Authorize on Meshy’s website. No API key required.",
+                    "Meshy sitesinde izin ver. API anahtarı gerekmez.",
                 ),
                 if v.meshy.is_some() {
                     Some(tr("Connected", "Bağlı").to_owned())
@@ -294,49 +352,75 @@ impl Panels {
         ];
         for (i, (title, what, how, state, action, symbol)) in cards.into_iter().enumerate() {
             let frame = if guide { Frame::NONE } else { card() };
+            let color = if i == 0 { CYAN } else { VIOLET };
+            // Another program needs no free worker of the chat.
+            let button = |ui: &mut Ui| {
+                let text = RichText::new(action).size(14.).color(color);
+                ui.add_enabled(ready || i == 1, Button::new(text).min_size(vec2(0., 30.)))
+                    .on_hover_text(how)
+                    .clicked()
+            };
+            let mut clicked = false;
             frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(20., 22.), egui::Sense::hover());
-                    icon(
-                        ui.painter(),
-                        r.center(),
-                        18.,
-                        symbol,
-                        if i == 0 { CYAN } else { VIOLET },
-                    );
+                ui.spacing_mut().interact_size.y = 30.;
+                let beside = ui.available_width() > 250.;
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(20., 22.), Sense::hover());
+                    icon(ui.painter(), r.center(), 18., symbol, color);
                     ui.label(RichText::new(title).heading().size(17.).color(theme().text));
-                    if !guide || state.is_some() {
-                        let status = state
-                            .as_deref()
-                            .unwrap_or_else(|| tr("Not connected", "Bağlı değil"));
-                        ui.label(RichText::new(status).size(13.).color(theme().mid));
+                    let rest = |ui: &mut Ui| {
+                        if !guide {
+                            let status = state
+                                .as_deref()
+                                .unwrap_or_else(|| tr("Not connected", "Bağlı değil"));
+                            let status = RichText::new(status).size(13.).color(theme().mid);
+                            ui.add(Label::new(status).truncate());
+                        }
+                    };
+                    if beside {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            clicked = button(ui);
+                            ui.with_layout(Layout::left_to_right(Align::Center), rest);
+                        });
+                    } else {
+                        rest(ui);
                     }
                 });
-                ui.label(RichText::new(what).color(theme().mid));
+                // The guide has one line for each choice.
+                let line = state.as_deref().filter(|_| guide).unwrap_or(what);
+                let line = Label::new(RichText::new(line).color(theme().mid));
+                ui.add(if guide { line.truncate() } else { line.wrap() });
                 if !guide {
                     ui.weak(how);
                 }
-                let action_color = if i == 0 { CYAN } else { VIOLET };
-                if ui
-                    .add_enabled(
-                        ready,
-                        Button::new(RichText::new(action).size(14.).color(action_color))
-                            .min_size(vec2(0., 30.)),
-                    )
-                    .on_hover_text(how)
-                    .clicked()
-                {
-                    if i == 0 {
-                        self.ai.usage_tab(ui.ctx())
-                    } else {
-                        self.ai.skill_tab(ui.ctx())
-                    }
-                    self.dialog = Some(Dialog::Account);
+                if !beside {
+                    clicked = button(ui);
                 }
             });
-            if guide && i == 0 {
+            if clicked && i == 1 {
+                self.open_connect();
+            } else if clicked {
+                if i == 0 {
+                    self.ai.usage_tab(ui.ctx())
+                } else {
+                    self.ai.skill_tab(ui.ctx())
+                }
+                self.dialog = Some(Dialog::Account);
+            }
+            if guide && i < 2 {
                 ui.separator();
+            }
+        }
+        let first_run = model.home.screen == Screen::Welcome;
+        if first_run || !guide && untouched {
+            let skip = Button::new(tr("Skip for now", "Şimdilik geç")).min_size(vec2(0., 30.));
+            if ui.add_enabled(ready || !first_run, skip).clicked() {
+                if first_run {
+                    self.skip_connections();
+                } else {
+                    ui.close();
+                }
             }
         }
         if v.account_feedback && v.error {

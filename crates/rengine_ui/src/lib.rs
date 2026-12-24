@@ -2,6 +2,7 @@
 
 pub mod accounts;
 mod assistant;
+pub mod connect;
 mod controls;
 pub mod export;
 pub mod graphics;

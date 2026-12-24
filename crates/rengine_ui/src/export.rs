@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use egui::{FontId, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2};
+use egui::{FontId, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 use rengine_export::{Area, ExportError, Finished, Issue, Report, Settings, Step, Target};
 
 use crate::{AssistantView, PanelModel, Panels, controls::*, panels::Dialog};
@@ -13,7 +13,7 @@ mod dialog;
 /// Longest text that an account accepts as one request.
 const REQUEST: usize = 4096;
 /// Width of a button with a symbol only.
-const NARROW: f32 = 35.;
+pub(crate) const NARROW: f32 = 35.;
 
 /// Commands of the export screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,22 +196,25 @@ impl Panels {
     }
 
     /// Button at the right end of the free space between the mode switch and the rooms. A
-    /// narrow window has space for the symbol only.
-    pub(crate) fn export_button(&mut self, ui: &Ui, space: Rect, model: &PanelModel<'_>) {
+    /// narrow window has space for the symbol only. Returns what is left for the sign of a
+    /// connected program.
+    pub(crate) fn export_button(&mut self, ui: &Ui, space: Rect, model: &PanelModel<'_>) -> Rect {
         if space.width() < NARROW {
-            return;
+            return space;
         }
         let title = tr("Export", "Dışa aktar");
         let text =
             ui.painter()
                 .layout_no_wrap(title.into(), FontId::proportional(13.), theme().text);
         let wide = text.size().x + 44.;
-        let (width, shown) = if wide <= space.width() {
+        let sign = crate::connect::sign_width(ui, &model.home.connect);
+        let (width, shown) = if wide + sign <= space.width() {
             (wide, title)
         } else {
             (NARROW, "")
         };
         let place = Rect::from_min_max(pos2(space.right() - width, space.top()), space.max);
+        let rest = Rect::from_min_max(space.min, place.left_bottom() - vec2(8., 0.));
         let reason = if model.playing {
             Some(tr(
                 "Stop Play before exporting the game.",
@@ -232,7 +235,7 @@ impl Panels {
             let response = ui.interact(place, ui.id().with("export"), Sense::hover());
             response.widget_info(info);
             response.on_hover_text(reason);
-            return;
+            return rest;
         }
         let response = button(ui, place, "export", Icon::Export, shown, false).on_hover_text(tr(
             "Make a game for a friend, Steam or the Epic Games Store",
@@ -242,6 +245,7 @@ impl Panels {
         if response.clicked() {
             self.open_export(model);
         }
+        rest
     }
 
     fn open_export(&mut self, model: &PanelModel<'_>) {

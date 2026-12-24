@@ -597,6 +597,33 @@ fn editor_status(text: &str) -> Option<&'static str> {
             "Bu beceriyi incele · Henüz hiçbir şey kurulmaz"
         }
         "Drop one skill at a time." => "Becerileri tek tek bırakın.",
+        // Phase 6D · external AI programs
+        "The scene already looks like this. Nothing would change." => {
+            "Sahne zaten böyle görünüyor. Hiçbir şey değişmez."
+        }
+        "Could not open the connection for AI programs. Switch it off and on again." => {
+            "YZ programlarının bağlantısı açılamadı. Kapatıp yeniden açın."
+        }
+        "Could not save the permissions for AI programs. They apply until you close REngine. Check free space and file permissions." => {
+            "YZ programlarının izinleri kaydedilemedi. REngine kapanana kadar geçerlidir. Boş alanı ve dosya izinlerini kontrol edin."
+        }
+        "The permissions for AI programs could not be read. All of them are off until you allow a program again." => {
+            "YZ programlarının izinleri okunamadı. Siz bir programa yeniden izin verene kadar hepsi kapalıdır."
+        }
+        "The safety copy of the settings could not be saved. Nothing was changed." => {
+            "Ayarların güvenlik kopyası kaydedilemedi. Hiçbir şey değiştirilmedi."
+        }
+        "The server program of REngine is missing. Install REngine again." => {
+            "REngine’in sunucu programı eksik. REngine’i yeniden kurun."
+        }
+        "This preview has just arrived. Look at it, then choose Apply again." => {
+            "Bu önizleme az önce geldi. İnceleyip yeniden Uygula’ya basın."
+        }
+        "Took the preview back. The scene is unchanged." => {
+            "Önizlemesini geri çekti. Sahne değişmedi."
+        }
+        "Take back the last change" => "Son değişikliği geri al",
+        "Could not start the work. Try again." => "İşlem başlatılamadı. Yeniden deneyin.",
         _ => return None,
     })
 }
@@ -624,6 +651,14 @@ pub(crate) fn tool_title(text: &str) -> Cow<'_, str> {
 pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
     if !DISPLAY.get().turkish {
         return text.into();
+    }
+    // Phase 6D: the name of an external program in front of its message.
+    if let Some((name, message)) = text.split_once(" · ")
+        && rengine_mcp::Agent::ALL
+            .iter()
+            .any(|agent| agent.label() == name)
+    {
+        return format!("{name} · {}", feedback(message)).into();
     }
     if let Some((model, reason)) = text.rsplit_once("  ·  ")
         && reason.ends_with("Access verified.")
@@ -852,6 +887,32 @@ const NAMED: &[(&str, &str, &str)] = &[
         " is in use from the next message on.",
         "/{} becerisi sonraki mesajdan itibaren kullanılır.",
     ),
+    // Phase 6D · setup of an external AI program, always with the name of the file in front
+    (
+        "",
+        " is damaged. REngine did not change it. Repair or delete the file and try again.",
+        "{} bozuk. REngine dosyaya dokunmadı. Dosyayı onarın veya silin, sonra yeniden deneyin.",
+    ),
+    (
+        "",
+        " already has another entry with the name rengine. Rename it and try again.",
+        "{} içinde rengine adlı başka bir kayıt var. O kaydın adını değiştirip yeniden deneyin.",
+    ),
+    (
+        "",
+        " is a link to another place. REngine only writes inside the project folder.",
+        "{} başka bir yere giden bir bağlantı. REngine yalnızca proje klasörünün içine yazar.",
+    ),
+    (
+        "",
+        " was changed by another program just now. Try again.",
+        "{} az önce başka bir program tarafından değiştirildi. Yeniden deneyin.",
+    ),
+    (
+        "",
+        " could not be read or written. Check the access rights and the free space.",
+        "{} okunamadı veya yazılamadı. Erişim izinlerini ve boş alanı kontrol edin.",
+    ),
 ];
 
 fn connection_reason(text: &str) -> Cow<'_, str> {
@@ -937,6 +998,124 @@ fn change_line(line: &str) -> Cow<'_, str> {
         }
     }
     line.into()
+}
+
+/// Phase 6D: what an external AI program wants to change, one line for every change.
+pub(crate) fn proposal_detail(text: &str) -> Cow<'_, str> {
+    if !DISPLAY.get().turkish {
+        return text.into();
+    }
+    text.split('\n')
+        .map(proposal_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into()
+}
+
+fn proposal_line(line: &str) -> Cow<'_, str> {
+    proposed_change(line).map_or(line.into(), Cow::from)
+}
+
+/// The words of `rengine_mcp::tools::change`. A line that does not fit completely stays as it
+/// is, so that the name of an object can never hide a change.
+fn proposed_change(line: &str) -> Option<String> {
+    if let Some(rest) = line.strip_prefix("Take back: ") {
+        return Some(format!("Geri al: {}", proposal_line(rest)));
+    }
+    if let Some(name) = line.strip_prefix("Remove ") {
+        let below = name
+            .strip_suffix(" below it")
+            .and_then(|s| s.rsplit_once(" and "))
+            .filter(|(_, n)| numbers(n));
+        return Some(match below {
+            Some((name, n)) => format!("Sil: {name} ve altındaki {n} nesne"),
+            None => format!("Sil: {name}"),
+        });
+    }
+    if let Some(name) = line
+        .strip_prefix("Add file ")
+        .and_then(|s| s.strip_suffix(" to the project"))
+    {
+        return Some(format!("Projeye dosya ekle: {name}"));
+    }
+    if let Some((name, place)) = line
+        .strip_prefix("Add ")
+        .and_then(|s| s.strip_suffix(" m"))
+        .and_then(|s| s.rsplit_once(" at "))
+        .filter(|(_, place)| numbers(place))
+    {
+        return Some(format!("Ekle: {name}, konum {place} m"));
+    }
+    if let Some((around, high, lux)) = line
+        .strip_prefix("Sun: ")
+        .and_then(|s| s.strip_suffix(" lux"))
+        .and_then(|s| s.split_once("° around, "))
+        .and_then(|(around, s)| {
+            s.split_once("° high, ")
+                .map(|(high, lux)| (around, high, lux))
+        })
+        .filter(|(around, high, lux)| [around, high, lux].into_iter().all(|n| numbers(n)))
+    {
+        return Some(format!(
+            "Güneş: yön {around}°, yükseklik {high}°, {lux} lux"
+        ));
+    }
+    line.match_indices(": ").find_map(|(at, colon)| {
+        let (name, values) = line.split_at(at);
+        let values = changed_values(values.strip_prefix(colon)?)?;
+        Some(format!("{name}: {values}"))
+    })
+}
+
+fn numbers(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || "-., ".contains(c))
+}
+
+/// The new values of one object, or nothing if one of them is unknown.
+fn changed_values(text: &str) -> Option<String> {
+    let more = |turkish: String, rest: &str| match rest.strip_prefix(", ") {
+        Some(rest) => Some(format!("{turkish}, {}", changed_values(rest)?)),
+        None => rest.is_empty().then_some(turkish),
+    };
+    // The new name can hold quotes itself, so each of them can be the end.
+    if let Some(name) = text.strip_prefix("name “") {
+        return name.match_indices('”').find_map(|(at, quote)| {
+            let (name, rest) = name.split_at(at);
+            more(format!("yeni ad “{name}”"), rest.strip_prefix(quote)?)
+        });
+    }
+    if let Some(color) = text.strip_prefix("color #") {
+        let (color, rest) = color.split_at_checked(6)?;
+        let valid = color.chars().all(|c| c.is_ascii_hexdigit());
+        return valid.then(|| more(format!("renk #{color}"), rest))?;
+    }
+    for (before, after, turkish) in [
+        ("position ", " m", "konum {} m"),
+        ("rotation ", "°", "döndürme {}°"),
+        ("size ", " m", "boyut {} m"),
+        ("role collectible, ", " points", "rol toplanabilir, {} puan"),
+        ("moves ", " below it", "altındaki {} nesne de taşınır"),
+    ] {
+        if let Some((value, rest)) = text.strip_prefix(before).and_then(|s| s.split_once(after)) {
+            return numbers(value).then(|| more(turkish.replacen("{}", value, 1), rest))?;
+        }
+    }
+    [
+        ("role player", "rol oyuncu"),
+        ("role finish", "rol bitiş"),
+        ("no role", "rol yok"),
+        ("parent", "üst nesne"),
+        ("visibility", "görünürlük"),
+        ("collision", "çarpışma"),
+        ("texture", "doku"),
+        ("sound", "ses"),
+        ("unchanged", "değişmedi"),
+    ]
+    .into_iter()
+    .find_map(|(english, turkish)| more(turkish.to_owned(), text.strip_prefix(english)?))
 }
 
 #[cfg(test)]

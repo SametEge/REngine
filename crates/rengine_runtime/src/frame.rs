@@ -264,6 +264,7 @@ fn editor_pass(
     if raw.focused && !context.input(|i| i.focused) {
         session.refresh_skills();
     }
+    session.poll_bridge(panels);
     panels.sync_preferences(&session.studio.view.settings);
     if let Some(prompt) = session.studio.unsent.take() {
         panels.restore_prompt(prompt);
@@ -516,6 +517,10 @@ fn editor_pass(
     if let Some(command) = panels.take_skill_command() {
         session.skill_command(command);
     }
+    if let Some(command) = panels.take_connect_command() {
+        session.connect_command(command);
+    }
+    session.proposal_drawn();
     if let Some(request) = panels.take_request() {
         let draft = match &request {
             rengine_ui::Request::Ask(prompt, _) => Some(prompt.clone()),

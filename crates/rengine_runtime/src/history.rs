@@ -45,6 +45,11 @@ impl History {
             .any(|op| matches!(op,SceneOp::Resource{value:Some(r),..} if r.source==asset))
     }
 
+    /// Operations of the next undo step.
+    pub fn last(&self) -> Option<&[SceneOp]> {
+        self.undo.back().map(|entry| entry.ops.as_slice())
+    }
+
     pub fn available(&self) -> [bool; 2] {
         [!self.undo.is_empty(), !self.redo.is_empty()]
     }

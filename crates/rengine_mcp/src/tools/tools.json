@@ -1,0 +1,965 @@
+[
+  {
+    "name": "editor_status",
+    "title": "Editor status",
+    "read_only": true,
+    "idempotent": true,
+    "description": "Say whether REngine is running with this project and what the user allows. This never opens a window. Use it first when you do not know the state, and after a refusal.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "editor": {
+          "type": "string",
+          "description": "ready: the project is open. center: no project is open. other: REngine is running, but this project is not open there or not connected. busy: REngine is running but does not answer right now. closed: REngine is not running, or no agent may connect.",
+          "enum": ["ready", "center", "other", "busy", "closed"]
+        },
+        "connected": {
+          "type": "boolean",
+          "description": "The user has let you into this project."
+        },
+        "allowed": {
+          "type": "object",
+          "properties": {
+            "edit": {"type": "boolean"},
+            "play": {"type": "boolean"},
+            "export": {"type": "boolean"}
+          },
+          "required": ["edit", "play", "export"]
+        },
+        "project": {"type": "string"},
+        "unsaved": {"type": "boolean"},
+        "playing": {"type": "boolean"},
+        "review": {
+          "type": "boolean",
+          "description": "A change waits for the user in the editor."
+        },
+        "next": {"type": "string", "description": "What to do now."}
+      },
+      "required": ["editor", "connected", "allowed", "next"]
+    }
+  },
+  {
+    "name": "open_project",
+    "title": "Open the project",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Bring up the connected project in REngine. It starts the editor if it is closed. The other tools do this on their own when they need the editor, so call this only when the user wants to see the project.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "editor": {
+          "type": "string",
+          "description": "ready: the project is open. center: no project is open. other: REngine is running, but this project is not open there or not connected. busy: REngine is running but does not answer right now. closed: REngine is not running, or no agent may connect.",
+          "enum": ["ready", "center", "other", "busy", "closed"]
+        },
+        "connected": {
+          "type": "boolean",
+          "description": "The user has let you into this project."
+        },
+        "allowed": {
+          "type": "object",
+          "properties": {
+            "edit": {"type": "boolean"},
+            "play": {"type": "boolean"},
+            "export": {"type": "boolean"}
+          },
+          "required": ["edit", "play", "export"]
+        },
+        "project": {"type": "string"},
+        "unsaved": {"type": "boolean"},
+        "playing": {"type": "boolean"},
+        "review": {
+          "type": "boolean",
+          "description": "A change waits for the user in the editor."
+        },
+        "next": {"type": "string", "description": "What to do now."}
+      },
+      "required": ["editor", "connected", "allowed", "next"]
+    }
+  },
+  {
+    "name": "read_scene",
+    "title": "Read the scene",
+    "read_only": true,
+    "idempotent": true,
+    "description": "Read the open scene: objects with id, kind, center, rotation, size, color and role, the sun, and the models, pictures and sounds of the project. Lengths are meters, angles are degrees, Y points up. Read it before you change something, and again after the user worked in the editor.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "description": "Only objects whose name contains this text, or one object by its id.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Skip this many objects. next_offset of the previous answer.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most objects in the answer. 80 without it.",
+          "minimum": 1,
+          "maximum": 150
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Read your waiting preview instead of the applied scene."
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "project": {"type": "string"},
+        "scene": {"type": "string"},
+        "start_scene": {"type": "string"},
+        "scenes": {"type": "array", "items": {"type": "string"}},
+        "revision": {"type": "integer"},
+        "unsaved": {"type": "boolean"},
+        "preview": {"type": "boolean"},
+        "selected": {"type": "string"},
+        "sun": {
+          "type": "object",
+          "properties": {
+            "azimuth": {"type": "number"},
+            "elevation": {"type": "number"},
+            "lux": {"type": "number"},
+            "color": {"type": "string"}
+          },
+          "required": ["azimuth", "elevation", "lux", "color"]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "model",
+                  "texture",
+                  "sound"
+                ]
+              },
+              "size": {
+                "type": "array",
+                "items": {"type": "number"},
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": ["id", "name", "kind"]
+          }
+        },
+        "total": {"type": "integer"},
+        "next_offset": {"type": "integer"},
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cube",
+                  "sphere",
+                  "cylinder",
+                  "cone",
+                  "plane",
+                  "group",
+                  "camera",
+                  "light",
+                  "text",
+                  "model"
+                ]
+              },
+              "position": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "rotation": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "size": {
+                "type": "array",
+                "items": {"type": "number"},
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "color": {"type": "string"},
+              "file": {"type": "string"},
+              "parent": {"type": "string"},
+              "role": {
+                "type": "string",
+                "enum": [
+                  "player",
+                  "collectible",
+                  "finish"
+                ]
+              },
+              "points": {"type": "integer"},
+              "solid": {"type": "boolean"},
+              "hidden": {"type": "boolean"},
+              "locked": {"type": "boolean"},
+              "texture": {"type": "string"},
+              "sound": {"type": "string"}
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "position",
+              "size",
+              "color"
+            ]
+          }
+        }
+      },
+      "required": [
+        "project",
+        "scene",
+        "start_scene",
+        "scenes",
+        "revision",
+        "unsaved",
+        "preview",
+        "sun",
+        "files",
+        "total",
+        "objects"
+      ]
+    }
+  },
+  {
+    "name": "import_file",
+    "title": "Import a file",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Read a model (GLB, or glTF with embedded data), picture (PNG, JPEG) or sound (WAV) from the folder “incoming” inside the project folder, up to 64 MB. Put the file there first. The answer has the id for preview_changes. The file joins the project together with the first applied preview that uses it.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "File name without a folder, for example tree.glb.",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["file"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "kind": {"type": "string", "enum": ["model", "texture", "sound"]},
+        "size": {
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "triangles": {"type": "integer"},
+        "in_project": {"type": "boolean"}
+      },
+      "required": ["id", "name", "kind", "in_project"]
+    }
+  },
+  {
+    "name": "preview_changes",
+    "title": "Preview changes",
+    "read_only": false,
+    "idempotent": false,
+    "description": "Show changes in the editor without applying them: new objects, models from the project files, changed or removed objects, and the sun. Up to 64 changes in one preview. The order is add, place, change, remove. Lengths are meters, angles are degrees, Y points up. Your previous waiting preview is replaced. Then call apply_preview.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "What this preview does, in the language of the user.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "add": {
+          "type": "array",
+          "description": "New objects without a file.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name in the object list. A slash groups names, as in Trees / Pine 1.",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "kind": {
+                "type": "string",
+                "description": "group: invisible parent. camera: view at the start of Play. light: symbol of the sun. text: its name is shown on the screen during Play.",
+                "enum": [
+                  "cube",
+                  "sphere",
+                  "cylinder",
+                  "cone",
+                  "plane",
+                  "group",
+                  "camera",
+                  "light",
+                  "text"
+                ]
+              },
+              "position": {
+                "type": "array",
+                "description": "Center in meters. An object of height 2 stands on the ground at y = 1.",
+                "items": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "rotation": {
+                "type": "array",
+                "description": "Degrees around X, Y and Z.",
+                "items": {
+                  "type": "number",
+                  "minimum": -360,
+                  "maximum": 360
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "size": {
+                "type": "array",
+                "description": "Width, height and depth in meters. One meter each without it.",
+                "items": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "alias": {
+                "type": "string",
+                "description": "A name such as @tower for other entries of the same call.",
+                "maxLength": 33,
+                "x-form": "alias"
+              },
+              "color": {
+                "type": "string",
+                "description": "Surface color as #rrggbb.",
+                "maxLength": 7,
+                "x-form": "color"
+              },
+              "parent": {
+                "type": "string",
+                "description": "Object to follow: an id or an @alias.",
+                "maxLength": 36,
+                "x-form": "target"
+              },
+              "role": {
+                "type": "string",
+                "description": "player: moved with the keyboard. collectible: gives points on contact. finish: ends the game after everything was collected.",
+                "enum": [
+                  "player",
+                  "collectible",
+                  "finish"
+                ]
+              },
+              "points": {
+                "type": "integer",
+                "description": "Points of a collectible. One without it.",
+                "minimum": 1,
+                "maximum": 255
+              },
+              "solid": {
+                "type": "boolean",
+                "description": "The player cannot walk through it."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Leave it out of the picture and the game."
+              },
+              "texture": {
+                "type": "string",
+                "description": "Picture file of the project for the surface.",
+                "maxLength": 36,
+                "x-form": "id"
+              },
+              "sound": {
+                "type": "string",
+                "description": "Sound file of the project that starts with Play.",
+                "maxLength": 36,
+                "x-form": "id"
+              }
+            },
+            "required": ["name", "kind", "position"],
+            "additionalProperties": false
+          },
+          "maxItems": 64
+        },
+        "place": {
+          "type": "array",
+          "description": "Copies of model files.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "A model of the project, from read_scene or import_file.",
+                "maxLength": 36,
+                "x-form": "id"
+              },
+              "ground": {
+                "type": "array",
+                "description": "Point in meters that the model stands on.",
+                "items": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "name": {
+                "type": "string",
+                "description": "Name in the object list. The file name without it.",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "height": {
+                "type": "number",
+                "description": "Height in meters. The proportions stay. The original size without it.",
+                "minimum": 0.001,
+                "maximum": 1000
+              },
+              "rotation": {
+                "type": "array",
+                "description": "Degrees around X, Y and Z.",
+                "items": {
+                  "type": "number",
+                  "minimum": -360,
+                  "maximum": 360
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "alias": {
+                "type": "string",
+                "description": "A name such as @tower for other entries of the same call.",
+                "maxLength": 33,
+                "x-form": "alias"
+              },
+              "color": {
+                "type": "string",
+                "description": "Surface color as #rrggbb.",
+                "maxLength": 7,
+                "x-form": "color"
+              },
+              "parent": {
+                "type": "string",
+                "description": "Object to follow: an id or an @alias.",
+                "maxLength": 36,
+                "x-form": "target"
+              },
+              "role": {
+                "type": "string",
+                "description": "player: moved with the keyboard. collectible: gives points on contact. finish: ends the game after everything was collected.",
+                "enum": [
+                  "player",
+                  "collectible",
+                  "finish"
+                ]
+              },
+              "points": {
+                "type": "integer",
+                "description": "Points of a collectible. One without it.",
+                "minimum": 1,
+                "maximum": 255
+              },
+              "solid": {
+                "type": "boolean",
+                "description": "The player cannot walk through it."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Leave it out of the picture and the game."
+              },
+              "texture": {
+                "type": "string",
+                "description": "Picture file of the project for the surface.",
+                "maxLength": 36,
+                "x-form": "id"
+              },
+              "sound": {
+                "type": "string",
+                "description": "Sound file of the project that starts with Play.",
+                "maxLength": 36,
+                "x-form": "id"
+              }
+            },
+            "required": ["file", "ground"],
+            "additionalProperties": false
+          },
+          "maxItems": 64
+        },
+        "change": {
+          "type": "array",
+          "description": "New values for existing objects. Everything that you leave out stays.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "object": {
+                "type": "string",
+                "description": "The object: an id from read_scene, or an @alias of this call.",
+                "maxLength": 36,
+                "x-form": "target"
+              },
+              "name": {
+                "type": "string",
+                "description": "New name.",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "position": {
+                "type": "array",
+                "description": "New center in meters. Everything below the object moves along.",
+                "items": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "rotation": {
+                "type": "array",
+                "description": "New degrees around X, Y and Z.",
+                "items": {
+                  "type": "number",
+                  "minimum": -360,
+                  "maximum": 360
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "size": {
+                "type": "array",
+                "description": "New width, height and depth in meters.",
+                "items": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "clear": {
+                "type": "array",
+                "description": "Properties to take away.",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "parent",
+                    "role",
+                    "texture",
+                    "sound"
+                  ]
+                },
+                "maxItems": 4
+              },
+              "color": {
+                "type": "string",
+                "description": "Surface color as #rrggbb.",
+                "maxLength": 7,
+                "x-form": "color"
+              },
+              "parent": {
+                "type": "string",
+                "description": "Object to follow: an id or an @alias.",
+                "maxLength": 36,
+                "x-form": "target"
+              },
+              "role": {
+                "type": "string",
+                "description": "player: moved with the keyboard. collectible: gives points on contact. finish: ends the game after everything was collected.",
+                "enum": [
+                  "player",
+                  "collectible",
+                  "finish"
+                ]
+              },
+              "points": {
+                "type": "integer",
+                "description": "Points of a collectible. One without it.",
+                "minimum": 1,
+                "maximum": 255
+              },
+              "solid": {
+                "type": "boolean",
+                "description": "The player cannot walk through it."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Leave it out of the picture and the game."
+              },
+              "texture": {
+                "type": "string",
+                "description": "Picture file of the project for the surface.",
+                "maxLength": 36,
+                "x-form": "id"
+              },
+              "sound": {
+                "type": "string",
+                "description": "Sound file of the project that starts with Play.",
+                "maxLength": 36,
+                "x-form": "id"
+              }
+            },
+            "required": ["object"],
+            "additionalProperties": false
+          },
+          "maxItems": 64
+        },
+        "remove": {
+          "type": "array",
+          "description": "Objects to remove, with everything below them.",
+          "items": {
+            "type": "string",
+            "description": "An object id from read_scene.",
+            "maxLength": 36,
+            "x-form": "id"
+          },
+          "maxItems": 64
+        },
+        "sun": {
+          "type": "object",
+          "description": "New values for the sun.",
+          "properties": {
+            "azimuth": {
+              "type": "number",
+              "description": "Compass direction of the sun in degrees, clockwise from -Z.",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "elevation": {
+              "type": "number",
+              "description": "Degrees above the horizon.",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lux": {
+              "type": "number",
+              "description": "Brightness. Clear noon is about 100000, an overcast day 10000.",
+              "minimum": 0,
+              "maximum": 150000
+            },
+            "color": {
+              "type": "string",
+              "description": "Color of the light as #rrggbb.",
+              "maxLength": 7,
+              "x-form": "color"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["title"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string"},
+        "changes": {"type": "array", "items": {"type": "string"}},
+        "created": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "alias": {"type": "string"}
+            },
+            "required": ["id", "name"]
+          }
+        }
+      },
+      "required": ["preview", "changes", "created"]
+    }
+  },
+  {
+    "name": "apply_preview",
+    "title": "Apply a preview",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Ask the user to apply the waiting preview, and wait for the decision. Only the user can apply it, with a click in REngine. applied: it is in the scene. dismissed: the user does not want it, so ask what to change. waiting: no decision yet. Tell the user to look at REngine, and call this again.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "type": "string",
+          "description": "The preview from preview_changes or undo_change.",
+          "maxLength": 36,
+          "x-form": "id"
+        },
+        "wait_seconds": {
+          "type": "integer",
+          "description": "Longest wait. 25 without it.",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "required": ["preview"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string"},
+        "state": {"type": "string", "enum": ["applied", "dismissed", "waiting"]},
+        "revision": {"type": "integer"}
+      },
+      "required": ["preview", "state", "revision"]
+    }
+  },
+  {
+    "name": "discard_preview",
+    "title": "Discard a preview",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Take back your waiting preview. The scene does not change.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "type": "string",
+          "description": "The preview from preview_changes or undo_change.",
+          "maxLength": 36,
+          "x-form": "id"
+        }
+      },
+      "required": ["preview"],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string"},
+        "state": {"type": "string", "enum": ["applied", "dismissed", "waiting"]},
+        "revision": {"type": "integer"}
+      },
+      "required": ["preview", "state", "revision"]
+    }
+  },
+  {
+    "name": "undo_change",
+    "title": "Undo the last change",
+    "read_only": false,
+    "idempotent": false,
+    "description": "Prepare a preview that takes back your last applied change. It works as long as nobody changed the scene after it. Then call apply_preview.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string"},
+        "changes": {"type": "array", "items": {"type": "string"}},
+        "created": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "alias": {"type": "string"}
+            },
+            "required": ["id", "name"]
+          }
+        }
+      },
+      "required": ["preview", "changes", "created"]
+    }
+  },
+  {
+    "name": "start_play",
+    "title": "Start Play",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Start the game in the editor window, so that the user can play it. A preview must be decided first. Play never changes the project.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "running": {"type": "boolean"},
+        "seconds": {"type": "number"},
+        "score": {"type": "integer"},
+        "goal": {"type": "integer"},
+        "won": {"type": "boolean"},
+        "player": {
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": ["running", "seconds", "score", "goal", "won"]
+    }
+  },
+  {
+    "name": "stop_play",
+    "title": "Stop Play",
+    "read_only": false,
+    "idempotent": true,
+    "description": "Stop the game in the editor window and report how far it came.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "running": {"type": "boolean"},
+        "seconds": {"type": "number"},
+        "score": {"type": "integer"},
+        "goal": {"type": "integer"},
+        "won": {"type": "boolean"},
+        "player": {
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": ["running", "seconds", "score", "goal", "won"]
+    }
+  },
+  {
+    "name": "read_play",
+    "title": "Read Play",
+    "read_only": true,
+    "idempotent": true,
+    "description": "Read the score, time and result of the running game, or of the last one.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "running": {"type": "boolean"},
+        "seconds": {"type": "number"},
+        "score": {"type": "integer"},
+        "goal": {"type": "integer"},
+        "won": {"type": "boolean"},
+        "player": {
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": ["running", "seconds", "score", "goal", "won"]
+    }
+  },
+  {
+    "name": "test_play",
+    "title": "Test the game",
+    "read_only": true,
+    "idempotent": true,
+    "description": "Let an automatic player try the applied scene in the background and report whether the game can be finished. finished: everything was collected and the round was won. unfinished: some goals are out of reach, see missed. goalless: a player, but nothing to collect and no finish. walks or stuck: result for an imported character. nobody: no player in the scene. stopped: the test took too long.",
+    "input": {"type": "object", "properties": {}, "additionalProperties": false},
+    "output": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "finished",
+            "unfinished",
+            "goalless",
+            "walks",
+            "stuck",
+            "nobody",
+            "stopped"
+          ]
+        },
+        "score": {"type": "integer"},
+        "goal": {"type": "integer"},
+        "seconds": {"type": "integer"},
+        "missed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"}
+            },
+            "required": ["id", "name"]
+          }
+        }
+      },
+      "required": ["outcome", "score", "goal", "seconds", "missed"]
+    }
+  },
+  {
+    "name": "check_export",
+    "title": "Check before an export",
+    "read_only": true,
+    "idempotent": true,
+    "description": "Look for problems before the user exports the game as a ZIP file or for a store. This only checks. It never builds, uploads or publishes anything. unsaved means that the saved project was checked and newer changes are not in it.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "friend: a ZIP file to share, also without it. steam and epic: the rules of that store.",
+          "enum": ["friend", "steam", "epic"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "blocked": {"type": "boolean"},
+        "unsaved": {"type": "boolean"},
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "level": {
+                "type": "string",
+                "enum": [
+                  "blocker",
+                  "warning",
+                  "passed"
+                ]
+              },
+              "area": {"type": "string"},
+              "text": {"type": "string"}
+            },
+            "required": ["level", "area", "text"]
+          }
+        }
+      },
+      "required": ["blocked", "unsaved", "issues"]
+    }
+  }
+]

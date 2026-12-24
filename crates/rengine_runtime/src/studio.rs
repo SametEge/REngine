@@ -21,6 +21,7 @@ mod advice;
 mod character;
 mod chat;
 mod context;
+mod external;
 mod preferences;
 pub(crate) mod settings;
 #[cfg(test)]
@@ -374,7 +375,7 @@ impl EditorSession {
     }
 
     pub(super) fn request(&mut self, request: Request) {
-        if self.play.is_some() {
+        if self.play.is_some() || self.decide_external(&request) {
             return;
         }
         if let Request::Profiles(rengine_ui::accounts::Command::Models(id)) = request {

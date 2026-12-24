@@ -31,7 +31,7 @@ pub(super) struct Projects {
     pub view: View,
     root: PathBuf,
     pub(super) folder: PathBuf,
-    id: Uuid,
+    pub(super) id: Uuid,
     saved: ProjectSnapshot,
     /// Revision for which `view.dirty` was last worked out.
     compared: Option<u64>,
@@ -205,7 +205,7 @@ impl EditorSession {
         self.files.compared = None;
     }
     /// Whether the open work differs from the saved file. Undoing every edit leaves nothing to save.
-    fn unsaved(&mut self) -> bool {
+    pub(super) fn unsaved(&mut self) -> bool {
         let files = &mut self.files;
         let revision = self.project.revision();
         if files.compared != Some(revision) {

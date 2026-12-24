@@ -257,6 +257,7 @@ pub(crate) enum Icon {
     Down,
     Right,
     Screen,
+    Plug,
 }
 
 /// Symbol of an object in the scene tree and the inspector.
@@ -573,6 +574,20 @@ pub(crate) fn icon(p: &Painter, center: Pos2, size: f32, symbol: Icon, color: Co
             rect(1.5, 3., 17., 11.);
             segment(10., 14., 10., 17.5);
             segment(6., 17.5, 14., 17.5);
+        }
+        Icon::Plug => {
+            segment(7., 2., 7., 7.);
+            segment(13., 2., 13., 7.);
+            path(&[
+                (3., 7.),
+                (17., 7.),
+                (17., 9.),
+                (13., 14.),
+                (7., 14.),
+                (3., 9.),
+                (3., 7.),
+            ]);
+            segment(10., 14., 10., 19.);
         }
     }
 }

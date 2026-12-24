@@ -433,6 +433,9 @@ impl Panels {
                     if ui.button(tr("Review", "İncele")).clicked() {
                         self.ai.chat.collapsed = false;
                     }
+                    if let Some(proposal) = &model.home.connect.proposal {
+                        crate::connect::origin(ui, proposal);
+                    }
                 } else {
                     ui.add_enabled_ui(free, |ui| {
                         ui.menu_button(tr("History", "Geçmiş"), |ui| {
@@ -486,6 +489,11 @@ impl Panels {
                                     self.dialog = Some(Dialog::Account);
                                     ui.close();
                                 }
+                            }
+                            let programs = crate::connect::menu_label(&model.home.connect);
+                            if ui.button(programs).clicked() {
+                                self.open_connect();
+                                ui.close();
                             }
                         });
                         if !folded
@@ -556,8 +564,13 @@ impl Panels {
                         tr("Approval needed", "Onay gerekiyor")
                     },
                 );
-                ui.add(Label::new(crate::locale::feedback(&review.title)).truncate())
-                    .on_hover_text(crate::locale::review_detail(&review.detail));
+                let mut title = crate::locale::feedback(&review.title).into_owned();
+                if let Some(proposal) = &model.home.connect.proposal {
+                    crate::connect::origin(ui, proposal);
+                    title = crate::connect::heading(&title, proposal);
+                }
+                ui.add(Label::new(title).truncate())
+                    .on_hover_text(crate::connect::changes(review, &model.home.connect));
             });
         } else {
             self.compose(&mut composer, model, actions);

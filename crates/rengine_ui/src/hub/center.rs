@@ -115,10 +115,8 @@ impl Panels {
                     Page::Guide
                 } else if let Some(tab) = state.tab {
                     tab
-                } else if v.recent.is_empty() {
-                    Page::New
                 } else {
-                    Page::Recent
+                    first_page(v)
                 };
                 if state.form.count == 0 {
                     state.form.count = 3;
@@ -176,6 +174,8 @@ impl Panels {
                             if self.guide(ui, model, compact, ready) {
                                 self.hub.form.template = Template::Course;
                                 page = Page::New;
+                            } else if self.skipped_connections() {
+                                page = first_page(v);
                             }
                             ui.add_space(18.);
                             return;
