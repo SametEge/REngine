@@ -1,6 +1,12 @@
-# <img alt="" src="crates/rengine_ui/assets/kanat.png" width="32" height="32"> REngine
+<div align="center">
+
+<img src="docs/rengine-logo.png" width="120" alt="REngine logo, a folded-paper hummingbird">
+
+# REngine
 
 [Türkçe](README.tr.md)
+
+</div>
 
 REngine is a free program for Windows. With it you build small 3D games without writing code: you put things into a scene with the mouse, press **Play** to try your game and send it to your friends as one file. It speaks English and Turkish.
 
@@ -81,6 +87,8 @@ If the numbers are different, delete the file without opening it and download it
 - REngine does not update itself. You download the new version here, and your projects stay.
 
 [The full list](docs/guide/system.md#known-limits) says for each limit what you can do about it.
+
+<a id="getting-started"></a>
 
 ## Build from source
 

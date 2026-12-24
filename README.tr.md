@@ -1,6 +1,12 @@
-# <img alt="" src="crates/rengine_ui/assets/kanat.png" width="32" height="32"> REngine
+<div align="center">
+
+<img src="docs/rengine-logo.png" width="120" alt="REngine logosu, katlanmış kâğıttan bir sinek kuşu">
+
+# REngine
 
 [English](README.md)
+
+</div>
 
 REngine, Windows için ücretsiz bir programdır. Kod yazmadan küçük, üç boyutlu (3B) oyunlar yapmanı sağlar. Nesneleri fareyle sahneye yerleştirir, **Oynat** düğmesiyle oyununu dener ve onu tek bir dosya olarak arkadaşlarına gönderirsin. Programı Türkçe ya da İngilizce kullanabilirsin.
 
