@@ -88,11 +88,26 @@ impl Scanner {
         if let Some(start) = key(bytes) {
             found.insert(format!("a key that starts with {start}"));
         }
-        if bytes.windows(PRIVATE_KEY.len()).any(|w| w == PRIVATE_KEY) {
+        if private_key(bytes) {
             found.insert("a private key".into());
         }
         found
     }
+}
+
+/// A private key has data on the line after its header. The header alone is what a search looks for:
+/// the editor carries it for the check before an export.
+fn private_key(bytes: &[u8]) -> bool {
+    let headers = bytes.windows(PRIVATE_KEY.len()).enumerate();
+    headers.filter(|(_, w)| *w == PRIVATE_KEY).any(|(at, _)| {
+        let mut rest = &bytes[at + PRIVATE_KEY.len()..];
+        let mut lines = 0;
+        while let [b'\r' | b'\n', next @ ..] | [b'\\', b'r' | b'n', next @ ..] = rest {
+            rest = next;
+            lines += 1;
+        }
+        lines > 0 && rest.len() >= 4 && rest[..4].iter().all(u8::is_ascii_alphanumeric)
+    })
 }
 
 /// Start of the first text that looks like a key.
@@ -231,8 +246,15 @@ mod tests {
                 assert_eq!(scanner.find(text.as_bytes()).len(), 1, "{start}");
             }
         }
-        let pem = ["-----BEGIN RSA ", "PRIVATE ", "KEY-----\nMIIB"].concat();
-        assert_eq!(scanner.find(pem.as_bytes()).len(), 1);
+        let header = ["-----BEGIN RSA ", "PRIVATE ", "KEY-----"].concat();
+        for data in ["\nMIIB", "\r\nMIIB", "\\nMIIB", "\nProc-Type: 4,ENCRYPTED"] {
+            let pem = format!("{header}{data}");
+            assert_eq!(scanner.find(pem.as_bytes()).len(), 1, "{data:?}");
+        }
+        for other in ["", "\n", "a file name", "\0\nMIIB"] {
+            let pattern = format!("{header}{other}");
+            assert!(scanner.find(pattern.as_bytes()).is_empty(), "{other:?}");
+        }
         for text in [
             "Task-force-of-the-long-winter-evening-2026",
             "sk-short",
