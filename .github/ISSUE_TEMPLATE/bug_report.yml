@@ -38,7 +38,7 @@ body:
     attributes:
       label: Which REngine do you have?
       description: The number is at the bottom left of the start page. The files "Read me" and "Beni oku" show it too.
-      placeholder: v0.1.0
+      placeholder: v0.1.1
     validations:
       required: true
   - type: dropdown
