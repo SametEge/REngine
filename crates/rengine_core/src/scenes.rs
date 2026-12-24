@@ -113,6 +113,15 @@ impl ProjectSnapshot {
         }
         Ok(())
     }
+    /// Name the only scene of a new document. Without it, that scene is called “Ana”.
+    pub fn name_only_scene(&mut self, name: &str) -> Result<(), SceneError> {
+        if !valid(name) || !self.scenes.inactive.is_empty() {
+            return Err(SceneError::InvalidName);
+        }
+        self.scenes.active = name.into();
+        self.scenes.startup = name.into();
+        Ok(())
+    }
     /// Objects of a named scene, open or not.
     pub fn objects_in(&self, scene: &str) -> Option<&BTreeMap<EntityUid, SceneEntity>> {
         if scene == self.scenes.active {

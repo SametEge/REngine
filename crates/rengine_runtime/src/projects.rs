@@ -249,7 +249,7 @@ impl EditorSession {
             return Err("Choose a full folder path for the project.");
         }
         let mut flames = vec![];
-        let scene = match template {
+        let mut scene = match template {
             Template::Empty => ProjectSnapshot::default(),
             Template::Course => game::build(count, self.turkish()).map_err(|_| INVALID)?,
             Template::Pine => {
@@ -258,6 +258,9 @@ impl EditorSession {
                 p.project
             }
         };
+        if !self.turkish() {
+            scene.name_only_scene("Main").map_err(|_| INVALID)?;
+        }
         let doc = Document {
             scene,
             name: name.into(),

@@ -29,6 +29,22 @@ fn course(dir: &Path) -> Check<EditorSession> {
 }
 
 #[test]
+fn the_first_scene_has_a_name_in_the_language_of_the_author() -> Check {
+    for (turkish, name) in [(false, "Main"), (true, "Ana")] {
+        for template in [Template::Empty, Template::Course, Template::Pine] {
+            let dir = tempfile::tempdir()?;
+            let mut e = session(dir.path())?;
+            e.studio.view.settings.user.turkish = turkish;
+            e.create("Oyun", dir.path().into(), template, 3)?;
+            assert_eq!(e.project.active_scene(), name);
+            assert_eq!(e.project.startup_scene(), name);
+            assert!(!e.unsaved());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn undoing_every_edit_leaves_nothing_to_save() -> Check {
     let dir = tempfile::tempdir()?;
     let mut e = course(dir.path())?;
@@ -382,6 +398,7 @@ fn named_scenes_share_catalog_preserve_unsaved_edits_and_load_startup() -> Check
     use rengine_core::SceneCommand as C;
     let dir = tempfile::tempdir()?;
     let mut e = session(dir.path())?;
+    e.studio.view.settings.user.turkish = true;
     e.create("Scenes", dir.path().into(), Template::Empty, 0)?;
     let source = dir.path().join("Kristal.gltf");
     fs::write(&source, include_str!("../../tests/fixtures/Kristal.gltf"))?;

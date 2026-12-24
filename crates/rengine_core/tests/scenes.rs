@@ -71,6 +71,22 @@ fn only_blank_scenes_other_than_the_start_scene_are_removed() -> Result<(), Box<
 }
 
 #[test]
+fn only_a_document_with_one_scene_can_still_name_it() -> Result<(), Box<dyn Error>> {
+    let mut project = ProjectSnapshot::default();
+    project.name_only_scene("Main")?;
+    assert_eq!(project.active_scene(), "Main");
+    assert_eq!(project.startup_scene(), "Main");
+    assert_eq!(project.revision(), 0);
+    let bad = [" Main", ""].map(|name| project.name_only_scene(name));
+    assert_eq!(bad, [const { Err(SceneError::InvalidName) }; 2]);
+    project.add_scene("Level 2")?;
+    let late = project.name_only_scene("First");
+    assert_eq!(late, Err(SceneError::InvalidName));
+    assert_eq!(project.active_scene(), "Main");
+    Ok(())
+}
+
+#[test]
 fn another_version_keeps_the_open_scene_and_advances_the_revision() -> Result<(), Box<dyn Error>> {
     let mut mine = ProjectSnapshot::default();
     mine.add_scene("Mağara")?;
