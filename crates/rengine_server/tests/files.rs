@@ -698,30 +698,30 @@ fn a_small_file_overtakes_a_large_one() -> Outcome {
     let arrivals = |friend: &Friend, wanted: fn(&News) -> Option<Checksum>| -> Vec<_> {
         friend.news.iter().filter_map(wanted).collect()
     };
+    let in_the_room: fn(&News) -> Option<Checksum> = |news| match news {
+        News::File(info) => Some(info.digest),
+        _ => None,
+    };
+    let ready: fn(&News) -> Option<Checksum> = |news| match news {
+        News::Ready(digest) => Some(*digest),
+        _ => None,
+    };
     deniz.seat.provide(long, Arc::new(large.clone()));
     deniz.seat.provide(short, Arc::new(small.clone()));
     assert_eq!(deniz.seat.uploads().total, long.size + short.size);
+    // Nothing is left to transfer a moment before the news about the last file arrives.
     wait("both uploads", &mut [&mut owner, &mut deniz], |f| {
-        f[1].seat.uploads().files == 0
+        f[1].seat.uploads().files == 0 && arrivals(&*f[0], in_the_room).len() == 2
     })?;
-    let order = arrivals(&owner, |n| match n {
-        News::File(info) => Some(info.digest),
-        _ => None,
-    });
-    assert_eq!(order, [short.digest, long.digest]);
+    assert_eq!(arrivals(&owner, in_the_room), [short.digest, long.digest]);
     owner.seat.fetch(long);
     owner.seat.fetch(short);
     assert_eq!(owner.seat.downloads().total, long.size + short.size);
     assert_eq!(owner.seat.downloads().files, 2);
     wait("both downloads", &mut [&mut owner, &mut deniz], |f| {
-        f[0].seat.downloads().files == 0
+        f[0].seat.downloads().files == 0 && arrivals(&*f[0], ready).len() == 2
     })?;
-    owner.frame();
-    let order = arrivals(&owner, |n| match n {
-        News::Ready(digest) => Some(*digest),
-        _ => None,
-    });
-    assert_eq!(order, [short.digest, long.digest]);
+    assert_eq!(arrivals(&owner, ready), [short.digest, long.digest]);
     for (info, data) in [(long, large), (short, small)] {
         assert!(fs::read(owner.folder.join(hex(&info.digest)))? == data);
     }
