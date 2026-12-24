@@ -919,6 +919,16 @@ fn saved_project(folder: &Path) -> Outcome<(ProjectSnapshot, EntityUid, Vec<u8>)
     Ok((project, entity, bytes))
 }
 
+/// The package asks every program for its version before it takes it.
+#[test]
+fn the_program_names_its_version_and_ends() -> Outcome {
+    let answer = ask(&["--version"])?;
+    assert!(answer.status.success());
+    let text = String::from_utf8(answer.stdout)?;
+    assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+    Ok(())
+}
+
 #[test]
 fn the_program_makes_a_room_from_a_saved_project_and_survives_a_crash() -> Outcome {
     let dir = tempfile::tempdir()?;
