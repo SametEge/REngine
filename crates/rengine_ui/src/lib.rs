@@ -4,6 +4,7 @@ pub mod accounts;
 mod assistant;
 mod controls;
 pub mod export;
+pub mod graphics;
 pub mod hub;
 mod locale;
 mod preferences;
@@ -42,10 +43,8 @@ pub fn app_icon() -> Option<image::RgbaImage> {
     .map(|image| image.into_rgba8())
 }
 
-/// Native UI resources bound to one window and GPU device.
+/// Panels of one graphics device. The input state lives longer and belongs to the window.
 pub struct EditorUi {
-    /// Input and platform output integration.
-    pub input: egui_winit::State,
     /// Renderer that owns the texture registration.
     pub renderer: egui_wgpu::Renderer,
 }

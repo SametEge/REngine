@@ -303,6 +303,7 @@ pub(crate) fn model_fields(
 enum Tab {
     #[default]
     General,
+    Graphics,
     Chat,
     Context,
     Tools,
@@ -313,6 +314,7 @@ impl Tab {
     fn label(self) -> &'static str {
         match self {
             Self::General => tr("General", "Genel"),
+            Self::Graphics => tr("Graphics", "Grafik"),
             Self::Chat => tr("Chat", "Sohbet"),
             Self::Context => tr("Context", "Bağlam"),
             Self::Tools => tr("Skills & tools", "Beceriler ve araçlar"),
@@ -330,7 +332,7 @@ pub(crate) struct Editor {
 }
 
 mod appearance;
-use appearance::{section, toggle};
+pub(crate) use appearance::{choice, section, toggle};
 
 impl Panels {
     pub(crate) fn open_settings(&mut self, view: &AssistantView) {
@@ -384,10 +386,12 @@ impl Panels {
         let draft = &mut self.prefs.draft;
         let u = &mut draft.user;
         let p = &mut draft.project;
+        self.graphics.trial(ui, &model.home.graphics);
         match self.prefs.tab {
             Tab::General => {
                 appearance::general(ui, u, self.hub.template_art(ui.ctx()));
             }
+            Tab::Graphics => self.graphics.page(ui, &model.home.graphics),
             Tab::Chat => {
                 section(ui, tr("Default model", "Varsayılan model"));
                 if let Some((provider, model)) = &v.active

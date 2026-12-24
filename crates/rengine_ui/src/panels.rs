@@ -218,6 +218,7 @@ pub(crate) enum Dialog {
 pub struct Panels {
     pub(crate) logo: Option<egui::TextureHandle>,
     pub(crate) hub: crate::hub::State,
+    pub(crate) graphics: crate::graphics::State,
     pub(crate) file_request: Option<crate::hub::Command>,
     high_contrast: Option<bool>,
     pub(crate) prefs: crate::preferences::Editor,
@@ -316,6 +317,9 @@ impl Panels {
         }
         if let Some(dialog) = self.dialog {
             self.modal(ctx, dialog, &model);
+        } else {
+            let area = viewport.rect;
+            self.graphics.ask(ctx, area, &model.home.graphics);
         }
         if !model.playing
             && model.assistant.settings.user.shortcuts
@@ -1068,6 +1072,9 @@ fn viewport(
             }
         }
     }
+    let tools = !model.read_only() && r.width() > 570.;
+    let tools = if tools { 532. } else { 266. };
+    crate::graphics::overlay(&p, r, tools, &model.home.graphics);
     let hints = if active {
         tr(
             "WASD  Move     Space  Up     Shift  Down     Esc / Click  Exit",

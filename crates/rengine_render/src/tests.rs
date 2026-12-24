@@ -1,3 +1,5 @@
+mod pictures;
+
 use std::{error::Error, sync::mpsc, time::Duration};
 
 use super::*;
@@ -9,7 +11,11 @@ fn shaders_validate_without_a_graphics_device() -> Result<(), Box<dyn Error>> {
         valid::{Capabilities, ValidationFlags, Validator},
     };
 
-    for source in [include_str!("scene.wgsl"), include_str!("outline.wgsl")] {
+    for source in [
+        include_str!("scene.wgsl"),
+        include_str!("outline.wgsl"),
+        include_str!("upscale.wgsl"),
+    ] {
         let module = wgsl::parse_str(source)?;
         Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module)?;
     }
@@ -153,7 +159,7 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
     renderer.resize(&device, 128, 128);
     let camera = glam::camera::rh::proj::directx::perspective(0.85, 1.0, 0.1, 80.0)
         * glam::camera::rh::view::look_at_mat4(Vec3::new(1.7, 2.0, 3.0), Vec3::Y * 0.5, Vec3::Y);
-    let image = readback(&mut renderer, &device, &queue, camera, cube())?;
+    let image = readback(&mut renderer, &device, &queue, camera, &[cube()])?;
     let pixels = image.as_chunks::<4>().0.iter();
     assert!(pixels.clone().all(|pixel| pixel[3] == 255));
     assert!(
@@ -188,7 +194,7 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         ..Lighting::default()
     };
     renderer.set_lighting(sun);
-    let image = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let image = readback(&mut renderer, &device, &queue, camera, &[instance])?;
     let center = 64 * 128 + 64;
     let lit = image.as_chunks::<4>().0[center];
     assert!(
@@ -203,7 +209,7 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         &BTreeMap::from([(override_id, (1, 1, vec![255, 0, 0, 255]))]),
     );
     instance.texture = Some(override_id);
-    let custom = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let custom = readback(&mut renderer, &device, &queue, camera, &[instance])?;
     let red = custom.as_chunks::<4>().0[center];
     assert!(
         red[0] > 235 && red[1] < 10 && red[2] < 10,
@@ -215,7 +221,7 @@ fn native_gpu_viewport() -> Result<(), Box<dyn Error>> {
         illuminance_lux: 0.,
         ..sun
     });
-    let image = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let image = readback(&mut renderer, &device, &queue, camera, &[instance])?;
     let ambient = image.as_chunks::<4>().0[center];
     assert!(
         ambient[1] < 195 && ambient[1] > 115,
@@ -254,14 +260,14 @@ fn native_gpu_character() -> Result<(), Box<dyn Error>> {
     renderer.sync_models(&device, &queue, &BTreeMap::from([(id, Arc::new(model))]))?;
     let mut state = rengine_assets::Locomotion::default();
     renderer.animate(&queue, id, state)?;
-    let mut previous = readback(&mut renderer, &device, &queue, camera, instance)?;
+    let mut previous = readback(&mut renderer, &device, &queue, camera, &[instance])?;
     for speed in [1.6, 4.2, 0.] {
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         for _ in 0..14 {
             state.advance(1. / 60., speed, false);
         }
         renderer.animate(&queue, id, state)?;
-        let current = readback(&mut renderer, &device, &queue, camera, instance)?;
+        let current = readback(&mut renderer, &device, &queue, camera, &[instance])?;
         let changed = previous
             .as_chunks::<4>()
             .0
@@ -280,14 +286,16 @@ fn readback(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     camera: Mat4,
-    instance: Instance,
+    instances: &[Instance],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     let mut encoder = device.create_command_encoder(&Default::default());
-    renderer.render(device, queue, &mut encoder, camera, &[instance], true)?;
+    renderer.render(device, queue, &mut encoder, camera, instances, true)?;
     let output = renderer.view().texture();
+    let row = output.width() * 4;
+    let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Viewport readback"),
-        size: 128 * 128 * 4,
+        size: u64::from(padded) * u64::from(output.height()),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
@@ -297,7 +305,7 @@ fn readback(
             buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(128 * 4),
+                bytes_per_row: Some(padded),
                 rows_per_image: None,
             },
         },
@@ -318,5 +326,7 @@ fn readback(
         timeout: Some(Duration::from_secs(10)),
     })?;
     rx.recv_timeout(Duration::from_secs(1))??;
-    Ok(buffer.slice(..).get_mapped_range().to_vec())
+    let rows = buffer.slice(..).get_mapped_range();
+    let rows = rows.chunks_exact(padded as usize);
+    Ok(rows.flat_map(|r| &r[..row as usize]).copied().collect())
 }

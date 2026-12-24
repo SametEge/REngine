@@ -6,6 +6,7 @@ use egui::{
 use rengine_core::{EntityUid, ProjectSnapshot, Shape};
 use std::path::Path;
 mod export;
+mod graphics;
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 struct App {
@@ -1185,6 +1186,7 @@ fn every_message_of_the_editor_runtime_has_a_turkish_text() {
     let mut count = 0;
     for source in [
         include_str!("../application.rs"),
+        include_str!("../graphics.rs"),
         include_str!("../frame.rs"),
         include_str!("cargo.rs"),
         include_str!("../export.rs"),

@@ -22,7 +22,7 @@ mod character;
 mod chat;
 mod context;
 mod preferences;
-mod settings;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 pub(crate) use advice::Question;

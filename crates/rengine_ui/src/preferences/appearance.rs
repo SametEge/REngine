@@ -6,8 +6,9 @@ use egui::{
 };
 
 impl Tab {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::General,
+        Self::Graphics,
         Self::Project,
         Self::Chat,
         Self::Context,
@@ -18,6 +19,7 @@ impl Tab {
     fn symbol(self) -> Icon {
         match self {
             Self::General => Icon::Tune,
+            Self::Graphics => Icon::Screen,
             Self::Project => Icon::Folder,
             Self::Chat => Icon::Spark,
             Self::Context => Icon::Layers,
@@ -31,6 +33,11 @@ impl Tab {
             Self::General => tr(
                 "Applies to every project on this device.",
                 "Bu cihazdaki tüm projeler için geçerli.",
+            )
+            .into(),
+            Self::Graphics => tr(
+                "Card, picture quality and speed on this device.",
+                "Bu cihazda ekran kartı, görüntü kalitesi ve hız.",
             )
             .into(),
             Self::Project => format!("{} · {project}", tr("Current project", "Açık proje")),
@@ -76,7 +83,7 @@ fn heading(ui: &Ui, at: egui::Pos2, title: &str, size: f32) {
     );
 }
 
-fn choice(
+pub(crate) fn choice(
     ui: &Ui,
     r: Rect,
     id: impl std::hash::Hash,
@@ -91,7 +98,7 @@ fn choice(
         ui.painter()
             .rect_stroke(r.expand(2.), 8, (1.5, CYAN), StrokeKind::Outside);
     }
-    hit
+    follow(hit)
 }
 
 fn navigation(ui: &mut Ui, current: &mut Tab) {
@@ -225,6 +232,7 @@ impl Panels {
         let draft = &self.prefs.draft;
         let v = model.assistant;
         let project = &draft.project;
+        let applied = tab == Tab::Graphics && *draft == v.settings;
         let warning = draft
             .validate(v.preferences.limit(project.provider, &project.model))
             .err()
@@ -236,7 +244,8 @@ impl Panels {
                         "Etkin işlemin bitmesini bekleyin.",
                     )
                 })
-            });
+            })
+            .filter(|_| !applied);
         let mut form_bottom = bottom - 12.;
         let footer_warning = if size.x < 670.
             && let Some(msg) = warning
@@ -301,8 +310,20 @@ impl Panels {
             .validate(v.preferences.limit(project.provider, &project.model))
             .err();
         let changed = *draft != v.settings;
-        let reset = |ui: &mut Ui, draft: &mut Settings| {
+        let graphics = self.prefs.tab == Tab::Graphics;
+        let mut suggested = false;
+        let mut reset = |ui: &mut Ui, draft: &mut Settings| {
             ui.menu_button(tr("Reset defaults", "Varsayılana dön"), |ui| {
+                if graphics {
+                    if ui
+                        .button(tr("Graphics settings", "Grafik ayarları"))
+                        .clicked()
+                    {
+                        suggested = true;
+                        ui.close();
+                    }
+                    return;
+                }
                 if ui
                     .button(tr("User settings", "Kullanıcı ayarları"))
                     .clicked()
@@ -327,13 +348,21 @@ impl Panels {
                 reset(ui, draft);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let save = Button::new(
-                    RichText::new(tr("Save settings", "Ayarları kaydet"))
-                        .color(INSET)
-                        .strong(),
-                )
-                .min_size(vec2(136., 36.))
-                .fill(CYAN);
+                let main = |text| {
+                    Button::new(RichText::new(text).color(INSET).strong())
+                        .min_size(vec2(136., 36.))
+                        .fill(CYAN)
+                };
+                if graphics && !changed {
+                    if ui.add(main(tr("Done", "Bitti"))).clicked() {
+                        ui.close();
+                    }
+                    let text = tr("Changes apply at once", "Değişiklikler hemen uygulanır");
+                    let text = RichText::new(text).size(12.).color(theme().mid);
+                    ui.add(egui::Label::new(text).wrap());
+                    return;
+                }
+                let save = main(tr("Save settings", "Ayarları kaydet"));
                 let save = ui.add_enabled(free && error.is_none(), save);
                 if save.clicked() {
                     self.ai.request = Some(Request::SaveSettings(draft.clone()));
@@ -360,14 +389,17 @@ impl Panels {
                 }
             });
         });
+        if suggested {
+            self.graphics.command = Some(crate::graphics::Command::Reset);
+        }
     }
 }
 
-pub(super) fn section(ui: &mut Ui, title: &str) {
+pub(crate) fn section(ui: &mut Ui, title: &str) {
     ui.label(RichText::new(title).size(15.).strong().color(theme().text));
 }
 
-pub(super) fn toggle(ui: &mut Ui, value: &mut bool, title: &str) -> bool {
+pub(crate) fn toggle(ui: &mut Ui, value: &mut bool, title: &str) -> bool {
     let r = row(ui, 38.);
     let hit = choice(ui, r, title, title, *value);
     if hit.clicked() {

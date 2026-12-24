@@ -10,13 +10,24 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Memory that all programs occupy on an NVIDIA card. Exported games do not need it.
+meter = ["dep:nvml-wrapper"]
+
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
 rengine_assets.workspace = true
 rengine_core.workspace = true
 thiserror.workspace = true
-wgpu.workspace = true
+# The counters tell how much memory the textures and buffers of the program occupy.
+wgpu = { workspace = true, features = ["counters"] }
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+nvml-wrapper = { version = "0.13", optional = true }
 
 [dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 pollster.workspace = true
+serde_json.workspace = true
+winit.workspace = true

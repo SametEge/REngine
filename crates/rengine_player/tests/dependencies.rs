@@ -15,7 +15,7 @@ type Check = Result<(), Box<dyn Error>>;
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
 const TARGET: &str = "x86_64-pc-windows-msvc";
 /// Parts of the editor, and libraries that connect to a network or keep keys.
-const FORBIDDEN: [&str; 27] = [
+const FORBIDDEN: [&str; 28] = [
     "arboard",
     "h2",
     "hyper",
@@ -25,6 +25,7 @@ const FORBIDDEN: [&str; 27] = [
     "keyring-core",
     "mio",
     "native-tls",
+    "nvml-wrapper",
     "openssl",
     "openssl-sys",
     "rengine_ai",

@@ -103,6 +103,8 @@ pub struct View {
     pub tools: (u8, bool, bool),
     /// Free camera control.
     pub fly: bool,
+    /// Graphics card, quality and measured numbers.
+    pub graphics: crate::graphics::View,
     /// Other selected nodes.
     pub extra: std::collections::BTreeSet<rengine_core::EntityUid>,
     /// Current surface.

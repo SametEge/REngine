@@ -24,3 +24,9 @@ fn compose(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let outline = vec3f(0.39, 0.90, 1.0);
     return vec4f(mix(center.rgb, outline, max(0.0, expanded - center.a)), 1.0);
 }
+
+// The same picture without a selection.
+@fragment
+fn plain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+    return vec4f(textureLoad(color_mask, vec2i(pixel.xy), 0).rgb, 1.0);
+}

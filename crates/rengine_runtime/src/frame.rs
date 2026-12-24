@@ -1,149 +1,100 @@
-use std::{
-    sync::{Arc, mpsc},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use rengine_render::{Instance, SceneRenderer, wgpu};
+use rengine_render::{
+    Instance,
+    gpu::{Fault, Next},
+};
 use rengine_ui::{
-    Action, EditorUi, Notice, PanelModel, Panels, egui::layers::ShapeIdx, egui_wgpu, egui_winit,
+    Action, Notice, PanelModel, Panels, egui::layers::ShapeIdx, egui_winit, hub::Screen as Page,
 };
 use winit::{dpi::PhysicalSize, window::Window};
 
-use crate::{EditorError, EditorSession};
+use crate::{
+    EditorSession,
+    graphics::{self, Content, Graphics, Images, Retired, Screen, Shown},
+};
 
 mod cargo;
 use cargo::{Delivery, External};
 
-pub(super) struct Gpu {
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    renderer: SceneRenderer,
-    errors: mpsc::Receiver<wgpu::Error>,
-}
-
-impl Gpu {
-    pub(super) async fn new(
-        instance: wgpu::Instance,
-        surface: wgpu::Surface<'static>,
-    ) -> Result<Self, EditorError> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("REngine desktop"),
-                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-                ..Default::default()
-            })
-            .await?;
-        let (sender, errors) = mpsc::sync_channel(1);
-        device.on_uncaptured_error(Arc::new(move |error| {
-            let _ = sender.try_send(error);
-        }));
-        let mut config = surface
-            .get_default_config(&adapter, 1, 1)
-            .ok_or(EditorError::IncompatibleSurface)?;
-        if let Some(format) = surface
-            .get_capabilities(&adapter)
-            .formats
-            .into_iter()
-            .find(|f| {
-                matches!(
-                    f,
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                )
-            })
-        {
-            config.format = format;
-        }
-        config.present_mode = wgpu::PresentMode::AutoVsync;
-        let renderer = SceneRenderer::new(&device, 1, 1)?;
-        if let Ok(error) = errors.try_recv() {
-            return Err(error.into());
-        }
-        Ok(Self {
-            surface,
-            config,
-            device,
-            queue,
-            renderer,
-            errors,
-        })
-    }
-}
-
+/// What the window keeps while graphics devices come and go.
 pub(super) struct Frame {
-    gpu: Gpu,
-    pub(super) ui: EditorUi,
-    texture: egui::TextureId,
-    target: [u32; 2],
+    /// None while no device draws.
+    screen: Option<Screen>,
+    pub(super) input: egui_winit::State,
+    images: Images,
     instances: Vec<Instance>,
     drawable: bool,
     last: Instant,
 }
 
 impl Frame {
-    pub(super) fn new(window: &Window, gpu: Gpu) -> Result<Self, EditorError> {
+    pub(super) fn new(window: &Window) -> Self {
+        let scale = window.scale_factor() as f32;
+        let root = egui::ViewportId::ROOT;
         let context = egui::Context::default();
-        let mut ui = EditorUi {
-            input: egui_winit::State::new(
-                context,
-                egui::ViewportId::ROOT,
-                window,
-                Some(window.scale_factor() as f32),
-                window.theme(),
-                Some(gpu.device.limits().max_texture_dimension_2d as usize),
-            ),
-            renderer: egui_wgpu::Renderer::new(&gpu.device, gpu.config.format, Default::default()),
-        };
-        let texture = ui.register_viewport(&gpu.device, gpu.renderer.view());
-        let mut frame = Self {
-            gpu,
-            ui,
-            texture,
-            target: [1, 1],
+        Self {
+            screen: None,
+            input: egui_winit::State::new(context, root, window, Some(scale), window.theme(), None),
+            images: Images::default(),
             instances: Vec::new(),
             drawable: false,
             last: Instant::now(),
-        };
-        frame.resize(window.inner_size());
-        if let Ok(error) = frame.gpu.errors.try_recv() {
-            return Err(error.into());
         }
-        Ok(frame)
     }
 
     pub(super) fn drawable(&self) -> bool {
-        self.drawable
+        self.drawable && self.screen.is_some()
     }
 
     pub(super) fn reset_time(&mut self) {
         self.last = Instant::now();
     }
 
+    /// Let another device draw into the window. Returns what is left of the previous one.
+    pub(super) fn attach(
+        &mut self,
+        window: &Window,
+        mut screen: Screen,
+    ) -> (Option<Retired>, Result<(), Fault>) {
+        self.rest();
+        let previous = self.detach();
+        let size = window.inner_size();
+        let attached = screen.attach(size, &self.images);
+        self.drawable = size.width > 0 && size.height > 0;
+        self.input.set_max_texture_side(screen.longest_side());
+        self.screen = Some(screen);
+        self.reset_time();
+        (previous, attached)
+    }
+
+    /// Do not collect input for a picture that is still to come.
+    pub(super) fn rest(&mut self) {
+        if self.screen.is_none() {
+            forget_presses(&mut self.input.egui_input_mut().events);
+        }
+    }
+
+    /// End the device. The window, the panels and the project stay as they are.
+    pub(super) fn detach(&mut self) -> Option<Retired> {
+        self.screen.take().map(Screen::retire)
+    }
+
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
-        if self.drawable
-            && size.width == self.gpu.config.width
-            && size.height == self.gpu.config.height
-        {
+        let visible = size.width > 0 && size.height > 0;
+        let Some(screen) = &mut self.screen else {
+            self.drawable = visible;
+            return;
+        };
+        if self.drawable && screen.size() == [size.width, size.height] {
             return;
         }
-        self.reset_time();
-        self.drawable = size.width > 0 && size.height > 0;
-        if self.drawable {
-            let max = self.gpu.device.limits().max_texture_dimension_2d;
-            self.gpu.config.width = size.width.min(max);
-            self.gpu.config.height = size.height.min(max);
-            self.gpu
-                .surface
-                .configure(&self.gpu.device, &self.gpu.config);
+        self.last = Instant::now();
+        self.drawable = visible;
+        if visible {
+            // The next frame reports a fault.
+            let _ = screen.resize(size);
         }
     }
 
@@ -153,8 +104,9 @@ impl Frame {
         session: &mut EditorSession,
         panels: &mut Panels,
         dt: Duration,
-    ) -> egui::FullOutput {
-        let raw = follow_focus(self.ui.input.take_egui_input(window), window.has_focus());
+        texture: egui::TextureId,
+    ) -> (egui::FullOutput, [u32; 2]) {
+        let raw = follow_focus(self.input.take_egui_input(window), window.has_focus());
         // Windows sends no pointer events while another application drags a file.
         #[cfg(windows)]
         let native = External::read(&raw)
@@ -163,7 +115,7 @@ impl Frame {
                 use device_query::{DeviceQuery, DeviceState};
                 let (x, y) = DeviceState::new().get_mouse().coords;
                 let origin = window.inner_position().ok()?;
-                let scale = self.ui.input.egui_ctx().pixels_per_point();
+                let scale = self.input.egui_ctx().pixels_per_point();
                 Some(egui::pos2(
                     (x - origin.x) as f32 / scale,
                     (y - origin.y) as f32 / scale,
@@ -176,145 +128,118 @@ impl Frame {
             session,
             panels,
             dt,
-            self.ui.input.egui_ctx(),
-            self.texture,
+            self.input.egui_ctx(),
+            texture,
             (raw, native),
             &mut self.instances,
         );
-        let extent = [viewport.width(), viewport.height()].map(|points| {
-            ((points * output.pixels_per_point).round() as u32)
-                .clamp(1, self.gpu.device.limits().max_texture_dimension_2d)
-        });
-        if extent != self.target {
-            self.target = extent;
-            self.gpu
-                .renderer
-                .resize(&self.gpu.device, extent[0], extent[1]);
-            self.ui.renderer.update_egui_texture_from_wgpu_texture(
-                &self.gpu.device,
-                self.gpu.renderer.view(),
-                wgpu::FilterMode::Linear,
-                self.texture,
-            );
-        }
-        output
+        let extent = [viewport.width(), viewport.height()]
+            .map(|points| ((points * output.pixels_per_point).round() as u32).max(1));
+        (output, extent)
     }
 
+    /// Draw a frame that was due at `due`. A fault means that the device has to be replaced.
     pub(super) fn draw(
         &mut self,
         window: &Window,
         session: &mut EditorSession,
         panels: &mut Panels,
-    ) -> Result<(), EditorError> {
-        if let Ok(error) = self.gpu.errors.try_recv() {
-            return Err(error.into());
-        }
-        let frame = match self.gpu.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Outdated) => {
+        graphics: &mut Graphics,
+        due: Instant,
+    ) -> Result<(), Fault> {
+        let Some(screen) = &mut self.screen else {
+            return Ok(());
+        };
+        let start = Instant::now();
+        let picture = match screen.acquire(graphics.settings().vsync)? {
+            Next::Draw(picture) => picture,
+            Next::Reconfigure => {
                 self.drawable = false;
                 self.resize(window.inner_size());
                 return Ok(());
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(()),
-            Err(error) => return Err(error.into()),
+            Next::Skip => return Ok(()),
         };
+        let texture = screen.texture();
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(self.last);
         self.last = now;
-        let output = self.layout(window, session, panels, elapsed);
-        self.ui
-            .input
+        present_settings(session, graphics, now);
+        let (output, extent) = self.layout(window, session, panels, elapsed, texture);
+        if let Some(command) = panels.take_graphics_command() {
+            graphics.command(command);
+        }
+        // From here on a fault cannot lose an image or a change of the session.
+        self.images.store(&output.textures_delta);
+        self.images.free(&output.textures_delta);
+        self.input
             .handle_platform_output(window, output.platform_output);
-        let jobs = self
-            .ui
-            .input
-            .egui_ctx()
-            .tessellate(output.shapes, output.pixels_per_point);
-        let gpu = &mut self.gpu;
-        let screen = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [gpu.config.width, gpu.config.height],
+        let context = self.input.egui_ctx();
+        let content = Content {
+            session,
+            instances: &self.instances,
+            plain: graphics.plain(),
+            extent,
+            panels: &context.tessellate(output.shapes, output.pixels_per_point),
             pixels_per_point: output.pixels_per_point,
+            images: &output.textures_delta,
+            quality: graphics.quality(),
         };
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Editor frame"),
-            });
-        let aspect = self.target[0] as f32 / self.target[1] as f32;
-        gpu.renderer
-            .set_lighting(session.visible_scene().lighting());
-        gpu.renderer
-            .sync_models(&gpu.device, &gpu.queue, &session.studio.models)?;
-        gpu.renderer
-            .sync_images(&gpu.device, &gpu.queue, &session.library.images);
-        let player = session.player_pose();
-        for (&id, model) in &session.studio.models {
-            if model.playable()
-                && self
-                    .instances
-                    .iter()
-                    .any(|i| i.shape == rengine_core::Shape::Mesh(id))
-            {
-                let pose = player
-                    .filter(|(mesh, _)| *mesh == id)
-                    .map(|(_, p)| p)
-                    .unwrap_or_default();
-                gpu.renderer.animate(&gpu.queue, id, pose)?;
-            }
-        }
-        gpu.renderer.render(
-            &gpu.device,
-            &gpu.queue,
-            &mut encoder,
-            session.camera.view_projection(aspect),
-            &self.instances,
-            session.grid,
-        )?;
-        for (id, image) in &output.textures_delta.set {
-            self.ui
-                .renderer
-                .update_texture(&gpu.device, &gpu.queue, *id, image);
-        }
-        let commands =
-            self.ui
-                .renderer
-                .update_buffers(&gpu.device, &gpu.queue, &mut encoder, &jobs, &screen);
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Editor panels"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            self.ui
-                .renderer
-                .render(&mut pass.forget_lifetime(), &jobs, &screen);
-        }
-        gpu.queue
-            .submit(commands.into_iter().chain([encoder.finish()]));
-        window.pre_present_notify();
-        frame.present();
-        for id in &output.textures_delta.free {
-            self.ui.renderer.free_texture(id);
+        let Some(screen) = &mut self.screen else {
+            return Ok(());
+        };
+        let drawn = screen.show(window, picture, &content)?;
+        let end = Instant::now();
+        let [inner, outer] = screen.pixels();
+        graphics.drawn_with(screen.quality());
+        let shown = Shown {
+            due,
+            start,
+            end,
+            processor: drawn.submitted.saturating_duration_since(now),
+            work: screen.timing().map(graphics::work),
+            inner,
+            outer,
+        };
+        graphics.shown(&shown, screen.allocated());
+        if let Err(error) = drawn.scene {
+            // The panels still work, so the person can undo or save.
+            session.message = Some(Notice::error(error.to_string()));
         }
         Ok(())
     }
 }
 
-/// The window usually receives the focus while the graphics device is still starting, or
-/// before a lost surface is rebuilt. That event never reaches the new egui input state,
-/// which starts without the focus, so take it from the window in every frame.
+/// Tell the panels about the graphics and, once, what a person has to know about them.
+fn present_settings(session: &mut EditorSession, graphics: &mut Graphics, now: Instant) {
+    let view = &mut session.files.view;
+    view.graphics = graphics.view(now);
+    if let Some(notice) = graphics.take_message() {
+        if view.screen != Page::Editor && view.notice.is_none() {
+            view.notice = Some(notice.text.to_string());
+        }
+        session.message = Some(notice);
+    }
+}
+
+/// Without a picture nobody can see what a click or a key would do. Releases stay, so that no
+/// key is held down for ever.
+fn forget_presses(events: &mut Vec<egui::Event>) {
+    use egui::{Event, ImeEvent};
+    events.retain(|event| {
+        matches!(
+            event,
+            Event::Key { pressed: false, .. }
+                | Event::PointerButton { pressed: false, .. }
+                | Event::PointerGone
+                | Event::WindowFocused(_)
+                | Event::Ime(ImeEvent::Enabled | ImeEvent::Disabled)
+        )
+    });
+}
+
+/// The window usually receives the focus while no graphics device draws yet. An event about it
+/// can end in a frame that nobody ever sees, so take the state from the window every time.
 fn follow_focus(mut raw: egui::RawInput, focused: bool) -> egui::RawInput {
     raw.focused = focused;
     raw

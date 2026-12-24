@@ -39,7 +39,7 @@ pub(super) fn project_exists(root: &Path, project: &str) -> bool {
         .unwrap_or(true)
 }
 
-fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+pub(crate) fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     let metadata = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(T::default()),
         result => result?,
@@ -100,7 +100,7 @@ pub(super) fn load(root: &Path, project: &str) -> (Settings, Option<String>) {
     (settings, warning.map(String::from))
 }
 
-fn stage<T: Serialize>(
+pub(crate) fn stage<T: Serialize>(
     path: &Path,
     previous: io::Result<T>,
     next: &T,

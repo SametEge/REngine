@@ -402,6 +402,45 @@ fn editor_status(text: &str) -> Option<&'static str> {
             "Önce oyunu durdurun veya bekleyen işlemi tamamlayın."
         }
         "This action is not available right now." => "Bu işlem şu anda kullanılamıyor.",
+        // Graphics
+        "Could not read the graphics settings. The defaults are in use." => {
+            "Grafik ayarları okunamadı. Varsayılanlar kullanılıyor."
+        }
+        "Could not save the graphics settings. Check the local settings directory." => {
+            "Grafik ayarları kaydedilemedi. Yerel ayarlar klasörünü kontrol edin."
+        }
+        "The graphics driver stopped and was started again. Your work is unchanged." => {
+            "Grafik sürücüsü durdu ve yeniden başlatıldı. Çalışmanız olduğu gibi duruyor."
+        }
+        "The graphics card ran out of memory. The picture quality was lowered." => {
+            "Ekran kartının belleği doldu. Görüntü kalitesi düşürüldü."
+        }
+        "The previous card and interface are in use again." => {
+            "Önceki kart ve arabirim yeniden kullanılıyor."
+        }
+        "No graphics card works, so the processor draws. Lower the quality if editing is slow." => {
+            "Çalışan bir ekran kartı yok, görüntüyü işlemci çiziyor. Düzenleme yavaşsa kaliteyi düşürün."
+        }
+        "The scene cannot be drawn on this computer. You can still save your project." => {
+            "Sahne bu bilgisayarda çizilemiyor. Projenizi yine de kaydedebilirsiniz."
+        }
+        "Waiting for the graphics driver" => "Grafik sürücüsü bekleniyor",
+        "Close again to save and quit" => "Kaydedip çıkmak için yeniden kapatın",
+        "The graphics driver did not answer in time." => "Grafik sürücüsü zamanında yanıt vermedi.",
+        "the window has no compatible presentation format" => {
+            "pencere ile ekran kartının ortak bir görüntü biçimi yok"
+        }
+        "the graphics card did not finish the first picture in time" => {
+            "ekran kartı ilk görüntüyü zamanında tamamlamadı"
+        }
+        "the graphics card drew a wrong first picture" => {
+            "ekran kartının çizdiği ilk görüntü yanlış"
+        }
+        "the graphics card is out of memory" => "ekran kartının belleği doldu",
+        "scene exceeds graphics resource limits" => "Sahne ekran kartının sınırlarını aşıyor.",
+        "missing imported mesh or material" => "İçe aktarılan model veya malzeme eksik.",
+        "invalid view-projection matrix" => "Kamera görünümü geçersiz.",
+        "expected a finite sRGB color in the unit interval" => "Renk değeri geçersiz.",
         // Rejected scene edits
         "Restore the linked asset in Project Files." => {
             "Bağlı kaynağı Proje dosyaları’na geri yükleyin."
@@ -602,6 +641,33 @@ const NAMED: &[(&str, &str, &str)] = &[
         "Oyun kuralları sıraya konamadı: {}",
     ),
     ("fixed update failed: ", "", "Bir oyun kuralı durdu: {}"),
+    // Graphics
+    (
+        "no graphics card works with ",
+        "",
+        "{} ile çalışan bir ekran kartı yok",
+    ),
+    (
+        "the selected graphics card is not available with ",
+        "",
+        "seçilen ekran kartı {} ile kullanılamıyor",
+    ),
+    (
+        "surface creation failed: ",
+        "",
+        "pencereye çizim yapılamıyor: {}",
+    ),
+    (
+        "GPU initialization failed: ",
+        "",
+        "ekran kartı başlatılamadı: {}",
+    ),
+    (
+        "the graphics card stopped responding: ",
+        "",
+        "ekran kartı yanıt vermeyi bıraktı: {}",
+    ),
+    ("GPU failure: ", "", "ekran kartı hatası: {}"),
 ];
 
 fn connection_reason(text: &str) -> Cow<'_, str> {

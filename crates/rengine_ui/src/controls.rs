@@ -169,6 +169,14 @@ pub(crate) fn click(ui: &Ui, r: Rect, id: impl std::hash::Hash) -> Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Bring a control into sight that the Tab key reached outside the visible part of a page.
+pub(crate) fn follow(hit: Response) -> Response {
+    if hit.gained_focus() {
+        hit.scroll_to_me(None);
+    }
+    hit
+}
+
 /// Ctrl (or Cmd) held for the click handled in this pass. The key can already be up again
 /// when a slow frame delivers the whole click at once, so ask the button event as well.
 pub fn command_click(ctx: &egui::Context) -> bool {
@@ -248,6 +256,7 @@ pub(crate) enum Icon {
     Close,
     Down,
     Right,
+    Screen,
 }
 
 /// Symbol of an object in the scene tree and the inspector.
@@ -560,6 +569,11 @@ pub(crate) fn icon(p: &Painter, center: Pos2, size: f32, symbol: Icon, color: Co
         }
         Icon::Down => path(&[(4., 7.), (10., 13.), (16., 7.)]),
         Icon::Right => path(&[(7., 4.), (13., 10.), (7., 16.)]),
+        Icon::Screen => {
+            rect(1.5, 3., 17., 11.);
+            segment(10., 14., 10., 17.5);
+            segment(6., 17.5, 14., 17.5);
+        }
     }
 }
 

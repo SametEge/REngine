@@ -6,6 +6,7 @@ use rengine_core::{OpBatch, ProjectSnapshot};
 use crate::{Action, PanelModel, PanelOutput, Panels};
 
 mod export;
+mod graphics;
 
 #[test]
 fn kanat_icon_is_transparent_and_theme_text_is_legible() -> Result<(), &'static str> {
@@ -42,6 +43,10 @@ struct Harness {
     scene: ProjectSnapshot,
     playing: bool,
     labels: Vec<(String, Rect)>,
+    /// Only the texts that nothing cuts off.
+    visible: Vec<(String, Rect)>,
+    /// Every line of these texts, because a text can go on behind the end of another one.
+    lines: Vec<(String, Rect)>,
     size: Option<egui::Vec2>,
     assistant: crate::AssistantView,
 }
@@ -83,6 +88,8 @@ impl Harness {
                 status: None,
             },
         );
+        self.visible.clear();
+        self.lines.clear();
         self.labels = self
             .ctx
             .end_pass()
@@ -92,10 +99,24 @@ impl Harness {
                 let egui::Shape::Text(t) = s.shape else {
                     return None;
                 };
-                Some((
+                let label = (
                     t.galley.text().trim().to_owned(),
-                    Rect::from_min_size(t.pos, t.galley.size()),
-                ))
+                    // The text of a line that begins at the right lies left of its position.
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                );
+                if s.clip_rect.contains_rect(label.1) {
+                    self.visible.push(label.clone());
+                    self.lines.extend(t.galley.rows.iter().filter_map(|row| {
+                        let (first, last) = (row.glyphs.first()?, row.glyphs.last()?);
+                        let line =
+                            Rect::from_x_y_ranges(first.pos.x..=last.max_x(), 0. ..=row.size.y);
+                        Some((
+                            row.text(),
+                            line.translate(row.pos.to_vec2() + t.pos.to_vec2()),
+                        ))
+                    }));
+                }
+                Some(label)
             })
             .collect();
         output

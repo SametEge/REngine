@@ -3,6 +3,7 @@
 mod application;
 mod export;
 mod frame;
+mod graphics;
 mod history;
 mod interaction;
 mod library;
@@ -19,7 +20,7 @@ pub use rengine_ecs::FIXED_HZ;
 pub use rengine_render::VIEWPORT_FORMAT;
 pub use session::{EditorSession, PlaySession};
 
-use rengine_render::{RenderError, wgpu};
+use rengine_render::RenderError;
 use thiserror::Error;
 
 /// Recoverable startup, frame and authoring failures.
@@ -28,33 +29,16 @@ pub enum EditorError {
     /// Failed to create the asynchronous worker pool.
     #[error("could not start the editor worker pool")]
     Worker(#[source] std::io::Error),
-    /// Platform resources for the graphics startup worker were unavailable.
-    #[error("could not start graphics worker: {0}")]
-    Startup(std::io::Error),
     /// Could not start the native event loop.
     #[error("event loop failure: {0}")]
     EventLoop(#[from] winit::error::EventLoopError),
     /// The platform failed to create a window.
     #[error("window creation failed: {0}")]
     Window(#[from] winit::error::OsError),
-    /// No usable graphics device for this surface.
-    #[error("graphics adapter unavailable: {0}")]
-    Adapter(#[from] wgpu::RequestAdapterError),
-    /// Device initialization failed.
-    #[error("GPU initialization failed: {0}")]
-    Device(#[from] wgpu::RequestDeviceError),
-    /// Failed to bind the native window.
-    #[error("surface creation failed: {0}")]
-    CreateSurface(#[from] wgpu::CreateSurfaceError),
-    /// The surface and device share no supported format.
-    #[error("the window has no compatible presentation format")]
-    IncompatibleSurface,
-    /// Acquisition failure that cannot be retried.
-    #[error("presentation failed: {0}")]
-    Surface(#[from] wgpu::SurfaceError),
-    /// GPU validation or device error.
-    #[error("GPU failure: {0}")]
-    Gpu(#[from] wgpu::Error),
+    /// Neither a graphics card nor the processor could draw the window. Holds the reason of
+    /// every attempt.
+    #[error("no graphics device works: {0}")]
+    Graphics(String),
     /// A viewport resource failed.
     #[error(transparent)]
     Render(#[from] RenderError),

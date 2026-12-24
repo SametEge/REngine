@@ -1,7 +1,11 @@
 //! GPU resources shared between scene rendering and viewport composition.
 
+mod clock;
 mod geometry;
+pub mod gpu;
+pub mod memory;
 mod passes;
+mod quality;
 #[cfg(test)]
 mod tests;
 
@@ -11,8 +15,11 @@ use std::{
 };
 
 use bytemuck::{Pod, Zeroable};
+pub use clock::Timing;
+use clock::{Clock, Stage};
 use glam::{Mat4, Quat, Vec3};
-use passes::{Passes, Targets};
+use passes::{Finish, Passes, Sizes, Targets, Upscale};
+pub use quality::{Quality, SCALE, Shadows, Upscaler};
 use rengine_assets::{AssetError, AssetPool, Handle, Model};
 use rengine_core::{EntityUid, Lighting, SceneError, Shape, Transform};
 use thiserror::Error;
@@ -78,7 +85,7 @@ const PRIMITIVES: [Shape; 5] = [
 ];
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct PackedInstance {
     model: [[f32; 4]; 4],
     color_selection: [f32; 4],
@@ -94,6 +101,10 @@ struct Frame {
     grid: f32,
     radiance: [f32; 4],
 }
+
+/// Light projection without shadows. It moves every point out of the shadow map, and
+/// `sunlight` in scene.wgsl returns at once for those.
+const UNSHADED: [[f32; 4]; 4] = [[0.; 4], [0.; 4], [0.; 4], [2., 2., 2., 1.]];
 
 impl Frame {
     fn new(
@@ -167,6 +178,8 @@ impl Frame {
 struct Batch {
     mesh: Handle<Mesh>,
     range: std::ops::Range<u32>,
+    /// Range in the previous frame.
+    previous: std::ops::Range<u32>,
     source: Option<Arc<Model>>,
     last_pose: Option<rengine_assets::Locomotion>,
     textures: Vec<wgpu::BindGroup>,
@@ -176,6 +189,12 @@ struct Batch {
 pub struct SceneRenderer {
     passes: Passes,
     targets: Targets,
+    output: wgpu::TextureView,
+    size: [u32; 2],
+    quality: Quality,
+    /// Sample counts that the device supports for the scene.
+    samples: Vec<u32>,
+    clock: Option<Clock>,
     meshes: AssetPool<Mesh>,
     batches: BTreeMap<Shape, Batch>,
     white: OnceLock<wgpu::BindGroup>,
@@ -183,6 +202,11 @@ pub struct SceneRenderer {
     overrides: BTreeMap<EntityUid, wgpu::BindGroup>,
     texture_ids: Vec<Option<EntityUid>>,
     staging: Vec<PackedInstance>,
+    /// Contents of `instances` after the previous frame.
+    uploaded: Vec<PackedInstance>,
+    /// Light projection of the previous frame, or none if its shadow map or its instances
+    /// cannot be used again.
+    settled: Option<[[f32; 4]; 4]>,
     skin: Vec<rengine_assets::ModelVertex>,
     instances: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -205,6 +229,20 @@ fn instance_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
 impl SceneRenderer {
     /// Upload each primitive once and allocate the initial viewport attachments.
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Result<Self, RenderError> {
+        // The standard promises exactly these sample counts.
+        Self::with_quality(device, [width, height], Quality::default(), vec![1, 4])
+    }
+
+    /// Start with other settings than the default.
+    ///
+    /// `samples` are the counts from [`gpu::Abilities`] for a device that was opened with
+    /// [`gpu::FEATURES`], and otherwise 1 and 4.
+    pub fn with_quality(
+        device: &wgpu::Device,
+        [width, height]: [u32; 2],
+        quality: Quality,
+        samples: Vec<u32>,
+    ) -> Result<Self, RenderError> {
         let mut meshes = AssetPool::new()?;
         let mut batches = BTreeMap::new();
         for shape in PRIMITIVES {
@@ -213,6 +251,7 @@ impl SceneRenderer {
                 Batch {
                     mesh: meshes.insert(Mesh::upload(device, shape))?,
                     range: 0..0,
+                    previous: 0..0,
                     source: None,
                     last_pose: None,
                     textures: Vec::new(),
@@ -225,15 +264,17 @@ impl SceneRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let passes = Passes::new(device, &uniform);
-        let targets = Targets::new(
-            device,
-            viewport_size(device, width, height),
-            &passes.compose,
-        );
+        let quality = quality.fit(&samples);
+        let passes = Passes::new(device, &uniform, quality);
+        let size = viewport_size(device, width, height);
         Ok(Self {
+            targets: Targets::new(device, size, quality, &passes),
+            output: passes::viewport(device, size),
             passes,
-            targets,
+            size,
+            quality,
+            samples,
+            clock: None,
             meshes,
             batches,
             white: OnceLock::new(),
@@ -241,6 +282,8 @@ impl SceneRenderer {
             overrides: Default::default(),
             texture_ids: vec![],
             staging: Vec::new(),
+            uploaded: Vec::new(),
+            settled: None,
             skin: Vec::new(),
             instances: instance_buffer(device, 128 * size_of::<PackedInstance>() as u64),
             uniform,
@@ -250,6 +293,67 @@ impl SceneRenderer {
     /// Set the sun for the next frame. Invalid descriptors fail frame validation.
     pub fn set_lighting(&mut self, lighting: Lighting) {
         self.lighting = lighting;
+    }
+
+    /// Change the picture quality from the next frame on. Values that the device does not
+    /// support become the next lower ones. [`Self::view`] stays the same texture.
+    pub fn set_quality(&mut self, device: &wgpu::Device, quality: Quality) {
+        let quality = quality.fit(&self.samples);
+        let old = std::mem::replace(&mut self.quality, quality);
+        self.passes.adapt(device, old, quality);
+        if quality.shadows != old.shadows {
+            self.settled = None;
+        }
+        let small = |q: Quality| (q.inner(self.size) != self.size).then_some(q.upscaler);
+        let sizes = |q: Quality| (q.inner(self.size), q.samples, small(q));
+        if sizes(quality) != sizes(old) {
+            self.targets = Targets::new(device, self.size, quality, &self.passes);
+        }
+    }
+
+    /// What [`Self::set_quality`] has to compile for these settings, which can take longer
+    /// than a frame. Run it on another thread and change the quality afterwards. None if
+    /// everything is ready.
+    pub fn precompile(
+        &self,
+        device: &wgpu::Device,
+        quality: Quality,
+    ) -> Option<impl FnOnce() + Send + 'static + use<>> {
+        if quality.scale >= 100 || self.passes.upscale.get().is_some() {
+            return None;
+        }
+        let (device, upscale) = (device.clone(), Arc::clone(&self.passes.upscale));
+        Some(move || {
+            upscale.get_or_init(|| Upscale::new(&device));
+        })
+    }
+
+    /// Settings in use, after unsupported values were replaced.
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+
+    /// Pixels of the viewport.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// Pixels that the scene is drawn at.
+    pub fn inner(&self) -> [u32; 2] {
+        self.targets.inner
+    }
+
+    /// Measure the time of the render passes, if the device was opened with
+    /// [`wgpu::Features::TIMESTAMP_QUERY`].
+    pub fn set_timing(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, on: bool) {
+        if self.clock.is_some() != on {
+            self.clock = on.then(|| Clock::new(device, queue)).flatten();
+        }
+    }
+
+    /// Latest finished measurement, a few frames old. None if passes are not measured.
+    pub fn timing(&self) -> Option<Timing> {
+        self.clock.as_ref().and_then(Clock::latest)
     }
 
     /// Synchronize immutable project assets with this device, retaining unchanged
@@ -265,6 +369,7 @@ impl SceneRenderer {
             |shape, _| matches!(shape, Shape::Mesh(id) if !models.contains_key(id)),
         );
         for (_, old) in removed {
+            self.settled = None;
             self.meshes.remove(old.mesh)?;
         }
         for (&id, model) in models {
@@ -306,7 +411,9 @@ impl SceneRenderer {
                 last_pose: None,
                 textures,
                 range: 0..0,
+                previous: 0..0,
             };
+            self.settled = None;
             if let Some(old) = self.batches.insert(shape, batch) {
                 self.meshes.remove(old.mesh)?;
             }
@@ -354,6 +461,7 @@ impl SceneRenderer {
             let buffer = &self.meshes.get(batch.mesh)?.vertices;
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(&self.skin));
             batch.last_pose = Some(state);
+            self.settled = None;
         }
         Ok(())
     }
@@ -361,22 +469,28 @@ impl SceneRenderer {
     /// Recreate attachments only on a size change. Refresh the UI registration afterwards.
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         let size = viewport_size(device, width, height);
-        if self.targets.size != size {
-            self.targets = Targets::new(device, size, &self.passes.compose);
+        if self.size != size {
+            self.size = size;
+            self.output = passes::viewport(device, size);
+            self.targets = Targets::new(device, size, self.quality, &self.passes);
         }
     }
 
     /// The single-sample, gamma-encoded Rgba8Unorm view for egui.
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.targets.output
+        &self.output
     }
 
+    /// Upload the objects. Returns the light projection of the previous frame if all of them
+    /// stood in the same places, because their shadows are still correct for it.
     fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         objects: &[Instance],
-    ) -> Result<(), RenderError> {
+    ) -> Result<Option<[[f32; 4]; 4]>, RenderError> {
+        // After a failure the next frame starts from scratch.
+        let settled = self.settled.take();
         let limit = device.limits().max_buffer_size;
         if objects.len() > u32::MAX as usize
             || objects.len() as u64 > limit / size_of::<PackedInstance>() as u64
@@ -384,6 +498,7 @@ impl SceneRenderer {
             return Err(RenderError::Capacity);
         }
         self.texture_ids.clear();
+        std::mem::swap(&mut self.staging, &mut self.uploaded);
         self.staging.clear();
         self.staging
             .try_reserve(objects.len())
@@ -404,7 +519,7 @@ impl SceneRenderer {
                     color_selection: [r, g, b, f32::from(object.selected)],
                 });
             }
-            batch.range = start..self.staging.len() as u32;
+            batch.previous = std::mem::replace(&mut batch.range, start..self.staging.len() as u32);
         }
         if self.staging.len() != objects.len() {
             return Err(RenderError::MissingModel);
@@ -414,10 +529,17 @@ impl SceneRenderer {
         if required > self.instances.size() {
             self.instances = instance_buffer(device, required.next_power_of_two().min(limit));
         }
-        if !upload.is_empty() {
+        if !upload.is_empty() && (settled.is_none() || self.staging != self.uploaded) {
             queue.write_buffer(&self.instances, 0, upload);
         }
-        Ok(())
+        // Colors and the selection cast no shadow.
+        fn places(list: &[PackedInstance]) -> impl Iterator<Item = [[f32; 4]; 4]> {
+            list.iter().map(|instance| instance.model)
+        }
+        Ok(settled.filter(|_| {
+            self.batches.values().all(|b| b.range == b.previous)
+                && places(&self.staging).eq(places(&self.uploaded))
+        }))
     }
 
     fn draw(
@@ -475,15 +597,21 @@ impl SceneRenderer {
         instances: &[Instance],
         grid: bool,
     ) -> Result<(), RenderError> {
-        let frame = Frame::new(view_projection, instances, grid, self.lighting)?;
-        self.prepare(device, queue, instances)?;
+        let mut frame = Frame::new(view_projection, instances, grid, self.lighting)?;
+        if self.quality.shadows == Shadows::Off {
+            frame.sun_projection = UNSHADED;
+        }
+        let settled = self.prepare(device, queue, instances)?;
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&frame));
         let passes = &self.passes;
         let white = self
             .white
             .get_or_init(|| passes.base_color(device, queue, 1, 1, &[255; 4]));
         let targets = &self.targets;
-        {
+        if let Some(clock) = &mut self.clock {
+            clock.begin();
+        }
+        if frame.sun_projection != UNSHADED && settled != Some(frame.sun_projection) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Sun shadow map"),
                 color_attachments: &[],
@@ -491,6 +619,7 @@ impl SceneRenderer {
                     &passes.shadow_map,
                     wgpu::StoreOp::Store,
                 )),
+                timestamp_writes: time(&mut self.clock, Stage::Shadows),
                 ..Default::default()
             });
             pass.set_pipeline(&passes.shadow);
@@ -498,21 +627,27 @@ impl SceneRenderer {
             self.draw(&mut pass, None)?;
         }
         {
+            // A single sample per pixel needs no separate target.
+            let (view, resolve_target, store) = match &targets.multisample {
+                Some(samples) => (samples, Some(&targets.resolved), wgpu::StoreOp::Discard),
+                None => (&targets.resolved, None, wgpu::StoreOp::Store),
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Lit world and ground"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.multisample,
-                    resolve_target: Some(&targets.resolved),
+                    view,
+                    resolve_target,
                     depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Discard,
+                        store,
                     },
                 })],
                 depth_stencil_attachment: Some(depth_target(
                     &targets.depth,
                     wgpu::StoreOp::Discard,
                 )),
+                timestamp_writes: time(&mut self.clock, Stage::Scene),
                 ..Default::default()
             });
             pass.set_pipeline(&passes.mesh);
@@ -523,24 +658,66 @@ impl SceneRenderer {
             pass.set_pipeline(&passes.grid);
             pass.draw(0..3, 0..1);
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Selection outline"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &targets.output,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
+        let selected = instances.iter().any(|instance| instance.selected);
+        if let Some(upscale) = passes.upscale.get() {
+            let sizes = Sizes {
+                small: targets.inner.map(|side| side as f32),
+                full: self.size.map(|side| side as f32),
+                sharpness: f32::from(self.quality.sharpness) / 100.,
+                outline: f32::from(selected),
+                unused: [0.; 2],
+            };
+            queue.write_buffer(&upscale.sizes, 0, bytemuck::bytes_of(&sizes));
+        }
+        let output = &self.output;
+        let steps = match (&targets.finish, passes.upscale.get()) {
+            (Finish::Compose(mask), _) if selected => [Some((&passes.compose, mask, output)), None],
+            (Finish::Compose(mask), _) => [Some((&passes.plain, mask, output)), None],
+            (Finish::Stretch(scene), Some(p)) => [Some((&p.stretch, scene, output)), None],
+            (
+                Finish::Fsr1 {
+                    enlarge,
+                    enlarged,
+                    sharpen,
                 },
-            })],
-            ..Default::default()
-        });
-        pass.set_pipeline(&passes.compose);
-        pass.set_bind_group(0, &targets.mask, &[]);
-        pass.draw(0..3, 0..1);
+                Some(p),
+            ) => [
+                Some((&p.enlarge, enlarge, enlarged)),
+                Some((&p.sharpen, sharpen, output)),
+            ],
+            // Targets are only created for a smaller picture together with these passes.
+            (_, None) => [None, None],
+        };
+        for (pipeline, input, target) in steps.into_iter().flatten() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Selection outline and upscaling"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                timestamp_writes: time(&mut self.clock, Stage::Finish),
+                ..Default::default()
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, input, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if let Some(clock) = &mut self.clock {
+            clock.end(encoder);
+        }
+        self.settled = Some(frame.sun_projection);
         Ok(())
     }
+}
+
+/// Queries around the next pass while the passes are measured.
+fn time(clock: &mut Option<Clock>, stage: Stage) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+    clock.as_mut().and_then(|clock| clock.pass(stage))
 }
 
 fn depth_target(

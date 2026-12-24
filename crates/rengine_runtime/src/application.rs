@@ -1,11 +1,11 @@
 //! Native surface lifetime. Only the event loop owns the live window.
 
 use std::{
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use rengine_render::wgpu;
 use rengine_ui::{Notice, Panels};
 use winit::{
     application::ApplicationHandler,
@@ -17,13 +17,14 @@ use winit::{
 
 use crate::{
     EditorError, EditorSession,
-    frame::{Frame, Gpu},
+    frame::Frame,
+    graphics::{Graphics, pace, start::Event},
 };
 
 mod capture;
+mod devices;
 use capture::{Capture, Motion, Pointer};
 
-const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// Keep drawing briefly after input so that hover and drop feedback can settle
 /// while another application owns the keyboard.
 const LINGER: Duration = Duration::from_millis(400);
@@ -43,13 +44,9 @@ enum WindowState {
     Suspended,
     Active {
         window: Arc<Window>,
-        frame: Option<Box<Frame>>,
+        frame: Box<Frame>,
         occluded: bool,
     },
-}
-
-enum UserEvent {
-    Ready(WindowId, Box<Result<Gpu, EditorError>>),
 }
 
 struct Desktop {
@@ -59,7 +56,9 @@ struct Desktop {
     state: WindowState,
     session: EditorSession,
     panels: Panels,
-    proxy: EventLoopProxy<UserEvent>,
+    graphics: Graphics,
+    watch: devices::Watch,
+    proxy: EventLoopProxy<Event>,
     error: Option<EditorError>,
     title: String,
     next_frame: Instant,
@@ -107,34 +106,17 @@ impl Desktop {
             attributes = attributes.with_inner_size(size).with_position(position);
         }
         let window = Arc::new(events.create_window(attributes)?);
-        Self::start_graphics(&window, self.proxy.clone())?;
         #[cfg(windows)]
         {
             self.session.window = Some(window.clone());
         }
         self.state = WindowState::Active {
+            frame: Box::new(Frame::new(&window)),
             window,
-            frame: None,
             occluded: false,
         };
-        Ok(())
-    }
-
-    fn start_graphics(
-        window: &Arc<Window>,
-        proxy: EventLoopProxy<UserEvent>,
-    ) -> Result<(), EditorError> {
-        let id = window.id();
-        let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(Arc::clone(window))?;
-        std::thread::Builder::new()
-            .name("rengine-gpu-startup".into())
-            .spawn(move || {
-                let gpu = pollster::block_on(Gpu::new(instance, surface));
-                // The user may already have closed the application.
-                let _ = proxy.send_event(UserEvent::Ready(id, Box::new(gpu)));
-            })
-            .map_err(EditorError::Startup)?;
+        self.graphics.begin();
+        self.open_devices(events, None);
         Ok(())
     }
 
@@ -145,7 +127,7 @@ impl Desktop {
     }
 }
 
-impl ApplicationHandler<UserEvent> for Desktop {
+impl ApplicationHandler<Event> for Desktop {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if matches!(self.state, WindowState::Suspended)
             && let Err(error) = self.open(events)
@@ -164,7 +146,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
         }
         if let WindowState::Active {
             window,
-            frame: Some(frame),
+            frame,
             occluded: false,
         } = &mut self.state
             && window.has_focus()
@@ -174,7 +156,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
                     .map_or((1920., 1080.), |m| m.size().into())
             })
         {
-            frame.ui.input.on_mouse_motion(delta);
+            frame.input.on_mouse_motion(delta);
         }
     }
 
@@ -185,26 +167,13 @@ impl ApplicationHandler<UserEvent> for Desktop {
         {
             self.session.window = None;
         }
+        self.graphics.end();
         self.state = WindowState::Suspended;
         events.set_control_flow(ControlFlow::Wait);
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
-        let UserEvent::Ready(id, result) = event;
-        let WindowState::Active { window, frame, .. } = &mut self.state else {
-            return;
-        };
-        if window.id() != id || frame.is_some() {
-            return;
-        }
-        match (*result).and_then(|gpu| Frame::new(window, gpu)) {
-            Ok(active) => {
-                *frame = Some(Box::new(active));
-                self.next_frame = Instant::now();
-                window.request_redraw();
-            }
-            Err(error) => self.fail(events, error),
-        }
+    fn user_event(&mut self, events: &ActiveEventLoop, event: Event) {
+        self.receive(events, event);
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -235,6 +204,13 @@ impl ApplicationHandler<UserEvent> for Desktop {
         }
         // These transitions must run even during setup or when a widget owns keyboard focus.
         match event {
+            // Without a picture nobody could answer the question about unsaved work.
+            WindowEvent::CloseRequested if self.graphics.blind() => {
+                if self.close_blind() {
+                    events.exit();
+                }
+                return;
+            }
             WindowEvent::CloseRequested if !self.session.request_exit() => {
                 window.request_redraw();
                 return;
@@ -248,19 +224,18 @@ impl ApplicationHandler<UserEvent> for Desktop {
             WindowEvent::DroppedFile(_) => window.focus_window(),
             _ => {}
         }
-        let missing = self.pointer.missing_move(&event);
-        let Some(active) = frame.as_mut() else { return };
-        if let Some(moved) = missing {
-            let _ = active.ui.input.on_window_event(window, &moved);
+        if let Some(moved) = self.pointer.missing_move(&event) {
+            let _ = frame.input.on_window_event(window, &moved);
         }
-        let response = active.ui.input.on_window_event(window, &event);
+        let response = frame.input.on_window_event(window, &event);
         match event {
-            WindowEvent::Resized(size) => active.resize(size),
-            WindowEvent::ScaleFactorChanged { .. } => active.resize(window.inner_size()),
-            WindowEvent::Occluded(false) => active.reset_time(),
-            WindowEvent::RedrawRequested if !*occluded && active.drawable() => {
-                let start = Instant::now();
-                match active.draw(window, &mut self.session, &mut self.panels) {
+            WindowEvent::Resized(size) => frame.resize(size),
+            WindowEvent::ScaleFactorChanged { .. } => frame.resize(window.inner_size()),
+            WindowEvent::Occluded(false) => frame.reset_time(),
+            WindowEvent::RedrawRequested if !*occluded && frame.drawable() => {
+                let (due, start) = (self.next_frame, Instant::now());
+                let (session, panels) = (&mut self.session, &mut self.panels);
+                match frame.draw(window, session, panels, &mut self.graphics, due) {
                     Ok(()) => {
                         let wanted = self.session.camera.fly
                             && window.has_focus()
@@ -298,43 +273,33 @@ impl ApplicationHandler<UserEvent> for Desktop {
                             self.title = title;
                         }
                     }
-                    Err(EditorError::Surface(wgpu::SurfaceError::Lost)) => {
-                        // A new surface may require a different adapter, format and egui pipeline.
-                        self.capture.release();
-                        self.session.camera.fly = false;
-                        *frame = None;
-                        if let Err(error) = Self::start_graphics(window, self.proxy.clone()) {
-                            self.fail(events, error);
-                        }
-                        return;
-                    }
-                    Err(error) => {
-                        self.fail(events, error);
+                    Err(fault) => {
+                        self.lose_device(events, &fault);
                         return;
                     }
                 }
-                self.next_frame = start + FRAME;
+                let period = pace::period(self.graphics.settings().limit);
+                self.next_frame = pace::after(due, start, period);
             }
             WindowEvent::RedrawRequested => {}
-            _ if response.repaint && !*occluded => {
-                self.awake_until = Instant::now() + LINGER;
-                window.request_redraw();
-            }
+            // The next frame follows as soon as the frame limit allows it.
+            _ if response.repaint && !*occluded => self.awake_until = Instant::now() + LINGER,
             _ => {}
         }
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.keep_time(events);
         let mut due = None;
         if let WindowState::Active {
             window,
-            frame: Some(frame),
+            frame,
             occluded: false,
         } = &self.state
             && frame.drawable()
         {
             let now = Instant::now();
-            let context = frame.ui.input.egui_ctx();
+            let context = frame.input.egui_ctx();
             let animated = window.has_focus()
                 || now < self.awake_until
                 || self.session.play.is_some()
@@ -347,13 +312,14 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 due = None;
             }
         }
+        let due = due.into_iter().chain(self.graphics.wake()).min();
         events.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
 
 /// Run the native editor on the platform's main thread until the window closes.
 pub fn run() -> Result<(), EditorError> {
-    let events = EventLoop::<UserEvent>::with_user_event().build()?;
+    let events = EventLoop::<Event>::with_user_event().build()?;
     let mut desktop = Desktop {
         capture: Capture::default(),
         motion: Motion::default(),
@@ -361,6 +327,8 @@ pub fn run() -> Result<(), EditorError> {
         state: WindowState::Suspended,
         session: EditorSession::starter()?,
         panels: Panels::default(),
+        graphics: Graphics::open(None),
+        watch: Default::default(),
         proxy: events.create_proxy(),
         error: None,
         title: String::new(),
@@ -369,8 +337,12 @@ pub fn run() -> Result<(), EditorError> {
     };
     desktop.session.studio.start()?;
     desktop.session.start_projects();
+    let characters = desktop.session.studio.character_dir.as_deref();
+    desktop.graphics = Graphics::open(characters.and_then(Path::parent));
     desktop.session.grid = desktop.session.studio.view.settings.project.grid;
-    events.run_app(&mut desktop)?;
+    let result = events.run_app(&mut desktop);
+    desktop.end_device();
+    result?;
     desktop.error.map_or(Ok(()), Err)
 }
 
