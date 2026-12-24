@@ -31,7 +31,7 @@ Kurulum programı işini bitirmeden önce Windows sürümüne, boş yere ve ekra
 | Dosya | Boyut |
 | --- | --- |
 | `REngine-Setup.exe` | yaklaşık 26 MB |
-| `REngine-Portable.zip` | yaklaşık 21 MB |
+| `REngine-Portable.zip` | yaklaşık 22 MB |
 | Kurulduktan sonra REngine | yaklaşık 81 MB |
 | Dışa aktardığın her oyunun içindeki program | ZIP içinde yaklaşık 5 MB. Modellerin, resimlerin ve seslerin buna eklenir. |
 

@@ -31,7 +31,7 @@ Setup looks at the Windows version, the free space and the graphics card before 
 | File | Size |
 | --- | --- |
 | `REngine-Setup.exe` | about 26 MB |
-| `REngine-Portable.zip` | about 21 MB |
+| `REngine-Portable.zip` | about 22 MB |
 | REngine after the installation | about 81 MB |
 | The program inside each game that you export | about 5 MB in the ZIP. Your models, pictures and sounds come on top. |
 
