@@ -1053,6 +1053,27 @@ fn language_switch_reads_in_its_own_language_and_changes_nothing_else() {
 }
 
 #[test]
+fn the_proposed_name_follows_the_language_until_somebody_writes_one() {
+    use crate::hub::Screen;
+    let mut app = Harness::turkish();
+    app.home.screen = Screen::Center;
+    app.press_label("Yeni proje");
+    app.target("İlk Oyunum 1");
+    app.assistant.settings.user.turkish = false;
+    app.press_label("My First Game 1");
+    app.frame(vec![Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }]);
+    app.frame(vec![Event::Text("Adam".into())]);
+    app.assistant.settings.user.turkish = true;
+    app.target("Adam");
+}
+
+#[test]
 fn project_center_search_relocation_and_template_shortcuts() {
     use crate::hub::{Command, Recent, Screen, Template};
     let mut app = Harness::turkish();
@@ -1151,4 +1172,37 @@ fn compact_preferences_explain_invalid_drafts_and_block_save() {
         app.panels.dialog,
         Some(crate::panels::Dialog::Settings)
     ));
+}
+
+#[test]
+fn a_new_scene_gets_its_name_in_the_menu() {
+    use rengine_core::SceneCommand;
+    for (field, choice, command) in [
+        (
+            "Yeni sahne adı",
+            "Bu sahneyi şablon olarak kullan",
+            SceneCommand::Copy("Bölüm 2".into()),
+        ),
+        (
+            "Yeni sahne adı",
+            "Boş sahne oluştur",
+            SceneCommand::New("Bölüm 2".into()),
+        ),
+    ] {
+        let mut app = Harness::turkish();
+        let start = format!("★ {}", app.scene.startup_scene());
+        app.press_label(&start);
+        // The click into the field must not close the menu.
+        app.press_label(field);
+        app.frame(vec![Event::Text("Bölüm 2".into())]);
+        let choice = app.target(choice);
+        assert_eq!(app.click(choice).actions, [Action::Scene(command)]);
+        app.frame(vec![]);
+        app.frame(vec![]);
+        assert!(
+            !app.labels
+                .iter()
+                .any(|(label, _)| label == "Boş sahne oluştur")
+        );
+    }
 }

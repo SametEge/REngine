@@ -54,12 +54,12 @@ impl Tab {
             ),
             Self::Tools => tr(
                 "Choose which tools are available on this device.",
-                "Bu cihazda kullanacağın araçları seç.",
+                "Bu cihazda kullanacağınız araçları seçin.",
             )
             .into(),
             Self::Accounts => tr(
                 "Manage your local profiles and connections.",
-                "Bu cihazdaki profilleri ve bağlantıları yönet.",
+                "Bu cihazdaki profilleri ve bağlantıları yönetin.",
             )
             .into(),
         }
@@ -146,7 +146,7 @@ impl Panels {
     pub(crate) fn settings_contents(&mut self, ui: &mut Ui, model: &PanelModel<'_>) {
         crate::hub::typography(ui);
         let size = (ui.ctx().content_rect().size() - vec2(36., 36.))
-            .min(vec2(870., 574.))
+            .min(vec2(870., 640.))
             .max(vec2(300., 270.));
         ui.set_width(size.x);
         let bounds = ui.allocate_exact_size(size, Sense::hover()).0;

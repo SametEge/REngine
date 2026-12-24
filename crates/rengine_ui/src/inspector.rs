@@ -113,6 +113,7 @@ pub(crate) fn show(ui: &mut Ui, model: &PanelModel<'_>, out: &mut Vec<Action>) {
                 .unwrap_or_default();
             ui.add(
                 egui::TextEdit::singleline(&mut query)
+                    .margin(egui::Margin::symmetric(8, 5))
                     .hint_text(tr("Search properties", "Özellik ara")),
             );
             ui.data_mut(|s| s.insert_temp(key, query.clone()));

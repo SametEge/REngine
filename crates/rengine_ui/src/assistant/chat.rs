@@ -299,12 +299,10 @@ impl Panels {
             return 40.;
         }
         let v = model.assistant;
-        let active = !v.chat.is_empty()
-            || v.busy
-            || v.review.is_some()
-            || v.error
-            || !v.message.is_empty()
-            || v.history_warning;
+        // A proposal alone needs no more room than the field for a message, which it replaces.
+        // The scene with the preview would become smaller just when somebody wants to see it.
+        let active =
+            !v.chat.is_empty() || v.busy || v.error || !v.message.is_empty() || v.history_warning;
         let min = extra + if active { 190. } else { 122. };
         let max = (all.height() - 222.).max(min);
         let normal = if active {

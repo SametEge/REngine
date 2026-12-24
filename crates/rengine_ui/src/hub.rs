@@ -174,6 +174,8 @@ enum Page {
 #[derive(Default)]
 struct Form {
     name: String,
+    /// The last name that REngine has proposed.
+    proposed: String,
     location: Location,
     template: Template,
     count: u8,

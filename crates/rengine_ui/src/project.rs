@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use egui::{
-    Align2, Button, FontId, Key, Popup, Rect, ScrollArea, StrokeKind, TextEdit, Ui, UiBuilder,
-    WidgetInfo, WidgetType, pos2, vec2,
+    Align2, Button, FontId, Key, Popup, PopupCloseBehavior, Rect, ScrollArea, StrokeKind, TextEdit,
+    Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 use rengine_core::{EntityUid, SceneEntity, Shape};
 
@@ -289,10 +289,12 @@ pub(crate) fn show(
     );
     let response = response.on_hover_text(tr(
         "Open or create scenes and choose the first one (★)",
-        "Sahne aç, oluştur veya başlangıç sahnesini (★) seç",
+        "Sahne açın, oluşturun veya başlangıç sahnesini (★) seçin",
     ));
     if enabled {
-        Popup::menu(&response).show(|ui| {
+        // A menu normally closes with every click, also with the one into the field for the name.
+        let menu = Popup::menu(&response).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        menu.show(|ui| {
             use rengine_core::SceneCommand as C;
             ui.set_width(218.);
             ScrollArea::vertical().max_height(162.).show(ui, |ui| {
@@ -543,6 +545,7 @@ pub(crate) fn show(
     }
     files.add(
         TextEdit::singleline(&mut panels.asset_filter)
+            .margin(egui::Margin::symmetric(8, 5))
             .hint_text(tr("Search folders and files", "Klasör / dosya ara")),
     );
     ScrollArea::vertical()
@@ -552,7 +555,7 @@ pub(crate) fn show(
                 ui.weak("GLB · glTF · PNG · JPG · WAV");
                 ui.weak(tr(
                     "Drop files here from Explorer.",
-                    "Dosyaları Explorer’dan buraya bırakın.",
+                    "Dosyaları Dosya Gezgini’nden buraya bırakın.",
                 ));
             }
             let mut sorted = model.project.resources().iter().collect::<Vec<_>>();

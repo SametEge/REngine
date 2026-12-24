@@ -116,6 +116,7 @@ impl State {
             ui.add(
                 TextEdit::singleline(&mut self.search)
                     .id_salt("skill-search")
+                    .margin(egui::Margin::symmetric(8, 5))
                     .char_limit(80)
                     .desired_width(ui.available_width().min(360.))
                     .hint_text(tr("Search skills", "Beceri ara")),

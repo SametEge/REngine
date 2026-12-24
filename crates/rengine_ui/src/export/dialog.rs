@@ -497,7 +497,11 @@ fn results(ui: &mut Ui, report: &Report, level: Level, heading: impl Fn(usize) -
 }
 
 fn warnings(ui: &mut Ui, report: &Report) {
+    let stopped = report.of(Level::Blocker).next().is_some();
     results(ui, report, Level::Warning, |count| match count {
+        // The problem above stops the export. A warning must not say the opposite.
+        1 if stopped => tr("1 warning", "1 uyarı").into(),
+        n if stopped => locale::counted(n, " warnings", " uyarı"),
         1 => tr(
             "1 warning. The game can still be exported.",
             "1 uyarı. Oyun yine de dışa aktarılabilir.",

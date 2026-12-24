@@ -132,7 +132,8 @@ fn problems_stop_the_export_and_warnings_do_not() {
     );
     assert!(app.shows("1 problem stops the export."));
     assert!(app.shows(&missing.to_string()));
-    assert!(app.shows("1 warning. The game can still be exported."));
+    assert!(app.shows("1 warning"));
+    assert!(!app.shows("The game can still be exported."));
     assert!(app.shows("1 check passed"));
     assert!(app.shows("Fix the problems above, then check again."));
     app.press_label("Export");

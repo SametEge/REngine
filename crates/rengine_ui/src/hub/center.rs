@@ -122,10 +122,16 @@ impl Panels {
                     state.form.count = 3;
                     state.form.location.folder = v.parent.to_string_lossy().into_owned();
                     state.open.folder = state.form.location.folder.clone();
-                    state.form.name = (1..)
-                        .map(|i| format!("{} {i}", tr("My First Game", "İlk Oyunum")))
+                }
+                // The proposed name follows the language until somebody writes another one.
+                let title = tr("My First Game", "İlk Oyunum");
+                let form = &mut state.form;
+                if form.name == form.proposed && !form.proposed.starts_with(title) {
+                    form.proposed = (1..)
+                        .map(|i| format!("{title} {i}"))
                         .find(|s| !v.recent.iter().any(|p| p.name == *s))
                         .unwrap_or_default();
+                    form.name.clone_from(&form.proposed);
                 }
                 if let Some(target) = navigation(
                     ui,
