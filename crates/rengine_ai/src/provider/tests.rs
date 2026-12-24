@@ -255,6 +255,57 @@ fn reject_entire_batch_for_one_invalid_operation() {
 }
 
 #[test]
+fn a_rounded_rotation_is_made_exact_again() -> Test {
+    use rengine_core::{SceneEntity, SceneOp};
+
+    let scene = ProjectSnapshot::default();
+    let turned = |rotation: [f32; 4]| {
+        let mut rock = spawn();
+        rock["arguments"]["transform"]["rotation"] = json!(rotation);
+        let again = json!({"tool":"update_transform","arguments":{
+            "entity":"@rock", "transform":rock["arguments"]["transform"]}});
+        tools::validate(json!([rock, again]), &scene, None)
+    };
+    // Around the vertical axis, with as many decimals as an AI likes to write.
+    for (rotation, degrees) in [
+        ([0., 0.3827, 0., 0.9239], 45.),
+        ([0., 0.383, 0., 0.924], 45.),
+        ([0., 0.71, 0., 0.71], 90.),
+        ([0., 0.7, 0., 0.7], 90.),
+        ([0., -0.259, 0., 0.966], -30.),
+    ] {
+        let Proposal::Scene(batch) = turned(rotation)? else {
+            return Err("expected scene".into());
+        };
+        assert_eq!(batch.ops.len(), 2);
+        for op in &batch.ops {
+            let (SceneOp::SpawnEntity {
+                data: SceneEntity { transform, .. },
+                ..
+            }
+            | SceneOp::UpdateTransform { transform, .. }) = op
+            else {
+                return Err("expected a transform".into());
+            };
+            transform.validate()?;
+            let [_, y, _, w] = transform.rotation;
+            let angle = 2. * y.atan2(w).to_degrees();
+            assert!((angle - degrees).abs() < 0.1, "{rotation:?}: {angle}");
+        }
+    }
+    // These are no rounded rotations.
+    for rotation in [
+        [0., 0., 0., 0.],
+        [0., 0.5, 0., 0.5],
+        [0., 0.45, 0., 1.],
+        [1., 1., 0., 0.],
+    ] {
+        assert!(matches!(turned(rotation), Err(Error::Proposal)));
+    }
+    Ok(())
+}
+
+#[test]
 fn reject_ambiguous_truncated_and_oversized_calls() {
     assert!(wire::decode(br#"{"ok":1,"ok":2}"#).is_err());
     let mut reply = response(&[spawn()]);

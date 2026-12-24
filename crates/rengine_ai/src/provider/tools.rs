@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use rengine_core::{EntityUid, OpBatch, ProjectSnapshot, SceneEntity, SceneOp, Shape};
+use rengine_core::{EntityUid, OpBatch, ProjectSnapshot, SceneEntity, SceneOp, Shape, Transform};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -226,7 +226,7 @@ pub(super) fn validate(
                     components: Default::default(),
                     gameplay: None,
                     name: parse(&args["name"])?,
-                    transform: parse(&args["transform"])?,
+                    transform: transform(&args["transform"])?,
                     shape: parse(&args["shape"])?,
                     color: [0.64, 0.74, 0.84],
                 };
@@ -234,7 +234,7 @@ pub(super) fn validate(
             }
             Some("update_transform") => SceneOp::UpdateTransform {
                 entity: entity()?,
-                transform: parse(&args["transform"])?,
+                transform: transform(&args["transform"])?,
             },
             Some("set_material") => SceneOp::SetMaterial {
                 entity: entity()?,
@@ -259,6 +259,18 @@ pub(super) fn validate(
 
 fn parse<T: DeserializeOwned>(value: &Value) -> Result<T, Error> {
     serde_json::from_value(value.clone()).map_err(|_| Error::Proposal)
+}
+
+/// An AI writes a rotation with few decimals, so its length is not exactly one any more.
+/// Only a length that rounding explains is corrected, the project refuses all others.
+fn transform(value: &Value) -> Result<Transform, Error> {
+    let mut transform: Transform = parse(value)?;
+    let rotation = transform.rotation.map(f64::from);
+    let length = rotation.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if (0.98..=1.02).contains(&length) {
+        transform.rotation = rotation.map(|v| (v / length).clamp(-1., 1.) as f32);
+    }
+    Ok(transform)
 }
 
 fn srgb(value: f32) -> f32 {
