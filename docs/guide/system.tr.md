@@ -55,7 +55,7 @@ REngine 2.988 nesne için kaliteye göre 50 ile 241 MB arasında ekran kartı be
 
 Bu görüntüleri bir test programı pencere açmadan çizdi. Bütün panelleriyle editörün hızı ölçülmedi. Kendi bilgisayarındaki sayılar **Ayarlar** › **Grafik** sayfasında yazar. Ayarları sağ üstteki dişliyle açarsın. Sayıları çalışırken de görmek için **Ölçümleri 3B görünümde göster** seçeneğini aç.
 
-![Ayarlar içindeki Grafik sayfası: kullanılan ekran kartı, kalite ve ölçülen sayılar](../images/graphics.jpg)
+![Ayarlar içindeki Grafik sayfası: kullanılan ekran kartı, kalite ve ölçülen sayılar](../images/tr/graphics.jpg)
 
 ## Bilinen sınırlar
 
@@ -70,7 +70,7 @@ Listenin tamamı bu. En önemlisi ilk tablodur. Becerilerin ve odaların kesin s
 | Kimse iki gerçek bilgisayar arasında oda denemedi. | Şimdiye kadar tek bir bilgisayardaki iki pencerede iki editör birlikte çalıştı. | Çalıştığını görene kadar proje klasörünün bir kopyasını sakla. |
 | Kimse ayrı bir AMD kartını veya Intel'in grafik birimlerini denemedi. | DirectX 12 veya Vulkan ile çalışmaları gerekir ama bunun kanıtı yok. | Görüntü bozuksa **Ayarlar** › **Grafik** sayfasında başka bir **Grafik arabirimi** seç. |
 | Kimse ARM işlemcili bir bilgisayarda denemedi. | Windows 11 orada Intel ve AMD programlarını çalıştırabilir. REngine'in çalışıp çalışmadığı bilinmiyor. | Intel veya AMD işlemcili bir bilgisayar kullan. |
-| macOS ve Linux sürümü yok. | Orada REngine'i kimse derlemedi ve açmadı. | Windows yüklü bir bilgisayar kullan. |
+| macOS ve Linux sürümü yok. | GitHub kodu denetlemek için orada derliyor ama REngine'i orada kimse açmadı. | Windows yüklü bir bilgisayar kullan. |
 | Kimse bu sürümü gerçek bir YZ hesabıyla denemedi. | Testlerde YZ hizmetleri ve Meshy yerine taklitleri kullanılır. | Her onay isteğini kabul etmeden önce oku. |
 
 ### Windows ve kurulum

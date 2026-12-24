@@ -22,7 +22,7 @@ REngine hiçbir yere bir şey yüklemez. Dışa aktarmak için hesap da internet
 
 REngine şimdi eksik dosyaları, bozuk bağlantıları ve özel bilgileri arar. Otomatik bir oyuncu da başlangıç sahnesini bir kez oynar.
 
-![Dışa aktarma penceresi: üç hedef ve denetimlerin sonuçları](../images/export-check.jpg)
+![Dışa aktarma penceresi: üç hedef ve denetimlerin sonuçları](../images/tr/export-check.jpg)
 
 ### Sorunlar ve uyarılar
 
@@ -43,7 +43,7 @@ Otomatik oyuncu bir insan değildir. Yol bulamadıysa o bölümü kendin oyna. B
 3. **Oyun hazır** yazısını görünce **Klasörde göster** düğmesine bas.
 4. ZIP dosyasını arkadaşına ver, örneğin USB bellekle veya bir bulut klasörüyle. Birçok e-posta hizmeti, içinde program olan ZIP dosyalarını kabul etmez.
 
-![Biten dışa aktarma: oyunun boyutu ve Klasörde göster düğmesi](../images/export-ready.jpg)
+![Biten dışa aktarma: oyunun boyutu ve Klasörde göster düğmesi](../images/tr/export-ready.jpg)
 
 REngine hiçbir dosyanın üzerine yazmaz. Aynı ad varsa yeni dosyanın adına bir numara eklenir.
 

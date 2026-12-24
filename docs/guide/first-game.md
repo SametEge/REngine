@@ -97,13 +97,13 @@ Press **Stop** or the Esc key. The ball and the coins are back in their places. 
 
 Press **Save** at the top. You see “Project saved.”
 
-A star behind the word on this button means that there is something new to save. You can also save with the keys Ctrl and S.
+A star after the word on this button means that there is something new to save. You can also save with the keys Ctrl and S.
 
 ## 8. Bring in your own model
 
 A model is a 3D object from another program, for example from Blender. REngine opens `.glb` files, and `.gltf` files that have everything in one file.
 
-You have no model? Take our blue crystal: open [Kristal.gltf](../../crates/rengine_runtime/tests/fixtures/Kristal.gltf) and press “Download raw file” at the top right of that page.
+No model yet? Take our blue crystal: open [Kristal.gltf](../../crates/rengine_runtime/tests/fixtures/Kristal.gltf) and press “Download raw file” at the top right of that page.
 
 1. Open the folder with your file. Put its window next to REngine, so that you see both.
 2. Drag the file onto the island, beside the path. When you read “Place here”, let go.

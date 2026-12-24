@@ -14,7 +14,7 @@ Becerileri hesap olmadan ekleyip okuyabilirsin. Sohbette kullanmak için bir [YZ
 2. REngine sana beceriyi gösterir. Henüz hiçbir şey kurulmamıştır. **Neler önerebilir** bölümünü, varsa **Dikkat edilecekler** bölümünü de oku. **Metnin tamamı** her kelimesini gösterir.
 3. **Beceriyi ekle** düğmesine bas. Gördüğün hoşuna gitmediyse **Vazgeç** düğmesine bas.
 
-![Bir becerinin önizlemesi: yazarı, neler önerebileceği ve Beceriyi ekle düğmesi](../images/skill-preview.jpg)
+![Bir becerinin önizlemesi: yazarı, neler önerebileceği ve Beceriyi ekle düğmesi](../images/tr/skill-preview.jpg)
 
 Sürüklemeden de olur: Sohbette **Beceriler** menüsünü aç, **Beceri ekle…** seçeneğine, sonra **Dosya seç…** veya **Klasör seç…** düğmesine bas.
 
@@ -36,9 +36,9 @@ Pakette program, betik veya resim varsa REngine bunları listeler ama kurmaz.
 - Bir sohbet aynı anda tek beceri kullanır.
 - Her mesajında hangi becerinin hangi sürümünün gönderildiğini görürsün.
 
-![Sohbet: yazı kutusunun üstünde bir becerinin adı ve onunla verilmiş bir yanıt](../images/skill-chat.jpg)
+![Sohbette becerinin çağrılması, sahnede önizleme olarak ateşi, oturakları ve üç ağacıyla bir kamp](../images/tr/skill-chat.jpg)
 
-Bu resimdeki sohbet bizim yazdığımız bir örnektir, gerçek bir YZ'nin yanıtı değildir.
+Bu kamp, [bu rehberin örneğinden](../examples/skill/SKILL.md) geliyor. Yanıtı gerçek bir YZ değil, kendi bilgisayarımızdaki küçük bir örnek program verdi.
 
 ## Kapat, güncelle, geri dön, kaldır
 

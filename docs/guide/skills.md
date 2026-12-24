@@ -36,9 +36,9 @@ Write a slash, the name of the skill and your wish:
 - A conversation uses one skill at a time.
 - At each of your messages you see which skill and which version went along.
 
-![The chat with the name of a skill above the text field and an answer that used it](../images/skill-chat.jpg)
+![The chat with the call of the skill, and a camp with a fire, seats and three trees as a preview](../images/skill-chat.jpg)
 
-We wrote the conversation in this picture as an example. It is not the answer of a real AI.
+This camp comes from [the example of this guide](../examples/skill/SKILL.md). A small sample program on our own computer gave the answer, not a real AI.
 
 ## Switch off, update, go back, remove
 

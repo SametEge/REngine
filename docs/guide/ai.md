@@ -86,9 +86,9 @@ REngine saves your conversations on this computer, outside the project folder. I
 3. Press **Apply** to keep them or **Discard** to drop them. Until then your project stays as it was.
 4. You do not like it after all? Press Ctrl+Z.
 
-![The chat with a suggestion of the AI, a preview in the scene and the buttons Apply and Discard](../images/ai-proposal.jpg)
+![The chat with a wish and its answer, four lanterns in the scene as a preview, and the buttons Apply and Discard](../images/ai-chat.jpg)
 
-In this picture a small test program plays the part of the AI.
+In this picture a small sample program on our own computer plays the part of the AI.
 
 An AI can be wrong or misunderstand you. Look at the preview before you apply it. If you want only answers and no suggestions, switch off **Allow AI to propose tool actions** in the settings under **Skills & tools**.
 
@@ -109,6 +109,10 @@ These four are programs of their own. You install them from their websites and s
 5. The change appears in REngine as a preview. Press **Apply** or **Discard** there.
 
 ![The window AI programs with the switch for the access, the found programs and the button Connect](../images/ai-programs.jpg)
+
+This is what a suggestion from such a program looks like. The name of the program stands beside the buttons. We took the picture with a small sample program that uses the name Claude Code.
+
+![A suggestion with the name Claude Code: four lanterns beside the path of the small game, and the buttons Apply and Discard](../images/ai-proposal.jpg)
 
 The connection works only on this computer. Nobody can use it from another computer, and Windows does not ask about a firewall for it.
 

@@ -40,7 +40,7 @@ Anahtar, hizmetin sitesinden aldığın uzun ve gizli bir yazıdır. Ona API ana
 3. Anahtarın varsa **API anahtarı veya yerel sunucu** bölümüne bak. Claude için **Claude · API anahtarı** düğmesine bas. Diğerleri için **Diğer sağlayıcılar** düğmesine bas ve listeden adını seç. Anahtarı **API anahtarı** kutusuna yapıştır. **Modelleri yükle** düğmesine basıp bir model seç ya da adını **Model kimliği** kutusuna yaz.
 4. **Test et ve kaydet** düğmesine bas. Bu test yalnızca anahtarın ve modelin çalıştığına bakar, mesaj göndermez.
 
-![Hesaplar ve araçlar penceresi: iki giriş düğmesi ve altında anahtar bölümü](../images/ai-account.jpg)
+![Hesaplar ve araçlar penceresi: iki giriş düğmesi ve altında anahtar bölümü](../images/tr/ai-account.jpg)
 
 **Profil ekle** bölümünden başka hesaplar da ekleyebilirsin. Bir hesabı silmek için **Kullanım ve hesaplar** bölümünü ve hesabın menüsünü aç. Oradaki seçeneğin adı **Oturumu kapat ve profili sil** ya da **Kayıtlı profili ve anahtarı sil** olur.
 
@@ -86,9 +86,9 @@ REngine sohbetlerini bu bilgisayarda, proje klasörünün dışında saklar. Kla
 3. Kalsın istiyorsan **Uygula**, istemiyorsan **Vazgeç** düğmesine bas. O zamana kadar projen olduğu gibi durur.
 4. Sonradan beğenmedin mi? Ctrl+Z tuşlarına bas.
 
-![Sohbette bir YZ önerisi, sahnede önizlemesi, Uygula ve Vazgeç düğmeleri](../images/ai-proposal.jpg)
+![Sohbette bir istek ve yanıtı, sahnede önizleme olarak dört fener, altta Uygula ve Vazgeç düğmeleri](../images/tr/ai-chat.jpg)
 
-Bu resimde YZ'nin yerini küçük bir deneme programı alıyor.
+Bu resimde YZ'nin yerini kendi bilgisayarımızdaki küçük bir örnek program alıyor.
 
 YZ yanılabilir veya seni yanlış anlayabilir. Uygulamadan önce önizlemeye bak. Öneri değil, yalnızca yanıt istiyorsan ayarlarda **Beceriler ve araçlar** bölümündeki **YZ araç işlemleri önerebilsin** seçeneğini kapat.
 
@@ -108,7 +108,11 @@ Bunlar kendi başına dört ayrı programdır. Onları kendi sitelerinden kurar 
 4. İsteğini programın sohbetine yaz. **İsteği kopyala** sana bir örnek verir.
 5. Değişiklik REngine'de önizleme olarak görünür. Orada **Uygula** veya **Vazgeç** düğmesine bas.
 
-![YZ programları penceresi: erişim seçeneği, bulunan programlar ve Bağla düğmesi](../images/ai-programs.jpg)
+![YZ programları penceresi: erişim seçeneği, bulunan programlar ve Bağla düğmesi](../images/tr/ai-programs.jpg)
+
+Böyle bir programın önerisi şöyle görünür. Adı düğmelerin yanında durur. Resmi, Claude Code adını kullanan küçük bir örnek programla çektik.
+
+![Claude Code adlı bir öneri: küçük oyunun yolunun kenarında dört fener, altta Uygula ve Vazgeç düğmeleri](../images/tr/ai-proposal.jpg)
 
 Bağlantı yalnızca bu bilgisayarda çalışır. Başka bir bilgisayardan kullanılamaz, Windows da bunun için güvenlik duvarını sormaz.
 

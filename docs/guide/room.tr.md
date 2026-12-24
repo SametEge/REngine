@@ -30,7 +30,7 @@ Oda TCP 47800 portunu kullanır. Port, gelen bağlantının hangi program için 
 3. **Bağlantının süresi** için **1 saat**, **1 gün**, **1 hafta** veya **30 gün** seç. Yanında kaç kişinin girebileceğini seç, 1 ile 16 arasında.
 4. **Bağlantı oluştur ve kopyala** düğmesine bas. Bağlantı artık panoda. Arkadaşına yazdığın mesaja Ctrl+V ile yapıştır.
 
-![Davet et bölümü: yetki, bağlantının süresi ve Bağlantı oluştur ve kopyala düğmesi](../images/room-invite.jpg)
+![Davet et bölümü: yetki, bağlantının süresi ve Bağlantı oluştur ve kopyala düğmesi](../images/tr/room-invite.jpg)
 
 Davet bağlantısı parola gibidir: Elinde olan içeri girer. Yalnızca davet ettiğin kişilere gönder. REngine onu ekranda hiç göstermez, böylece kimse omzunun üstünden okuyamaz. **Hâlâ geçerli bağlantılar** altında bir bağlantıyı **Geri çek** ile iptal edebilirsin.
 
@@ -59,7 +59,7 @@ Yönlendirilen bir port, bütün internetin REngine'in kapısını çalabilmesi 
 
 **Odadakiler** kartı herkesi gösterir. Diğerlerinin nereye baktığını ve neyi seçtiğini sahnede görürsün. Kartta birine tıklayıp yanına gidebilir ya da onun görünümünü izleyebilirsin. Kendi kameranı oynatınca izleme biter.
 
-![Aynı sahnede iki kişi: Odadakiler kartı ve seçili nesnenin yanında kişinin adı](../images/room-together.jpg)
+![Aynı sahnede iki kişi: Odadakiler kartı ve seçili nesnenin yanında kişinin adı](../images/tr/room-together.jpg)
 
 ### Kim ne yapabilir?
 

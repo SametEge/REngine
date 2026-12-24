@@ -20,7 +20,7 @@ Kalın yazılanlar, REngine'de ekranda gördüğün adlardır. Tırnak içindeki
 
 Bunun yerine ZIP dosyasını mı aldın? Tamamını ayıkla ve `rengine_editor.exe` dosyasını aç.
 
-![REngine'in kurulum penceresi ve kurma düğmesi](../images/setup.jpg)
+![REngine'in kurulum penceresi ve kurma düğmesi](../images/tr/setup.jpg)
 
 Başlangıç sayfası gelir: “REngine'e hoş geldiniz”. Yazılar başka bir dildeyse sol altta **Türkçe** düğmesine bas.
 
@@ -110,7 +110,7 @@ Modelin yok mu? Bizim mavi kristali al: [Kristal.gltf](../../crates/rengine_runt
 
 “Kristal.gltf sahneye yerleştirildi.” yazısını görürsün. Kristal artık adada duruyor.
 
-![Yolun yanında bir kristal ve projenin listesinde dosyası](../images/import.jpg)
+![Yolun yanında bir kristal ve projenin listesinde dosyası](../images/tr/import.jpg)
 
 Dosya artık soldaki **Proje dosyaları** listesinde de var. Oradan sahneye yeniden sürükleyebilirsin. **İçe aktar** düğmesi, sürüklemeden bu listeye dosya ekler.
 
@@ -119,7 +119,7 @@ Dosya artık soldaki **Proje dosyaları** listesinde de var. Oradan sahneye yeni
 1. Yukarıdaki **Dışa aktar** düğmesine bas. Bir pencere açılır. **Arkadaşına gönder** zaten seçilidir.
 2. **Kaydet ve denetle** düğmesine bas. REngine projeyi kaydeder, hata arar ve oyunu bir kez kendi kendine oynar. Her şey zaten kayıtlıysa bunu kendiliğinden yapar.
 
-![Denetimden sonra dışa aktarma penceresi, bir uyarıyla](../images/export-check.jpg)
+![Denetimden sonra dışa aktarma penceresi, bir uyarıyla](../images/tr/export-check.jpg)
 
 “1 uyarı. Oyun yine de dışa aktarılabilir.” yazar. Uyarı, senin oyununun da ücretli bir imzası olmadığını söyler. Windows, 1. adımda sana sorduğunu arkadaşına da soracak.
 
@@ -127,7 +127,7 @@ Dosya artık soldaki **Proje dosyaları** listesinde de var. Oradan sahneye yeni
 4. **Dışa aktar** düğmesine bas. REngine oyunu paketler, bir kez penceresiz başlatır ve dener. Bu birkaç dakika sürebilir.
 5. **Oyun hazır** yazısını bekle ve **Klasörde göster** düğmesine bas.
 
-![Dışa aktarmanın son sayfası, biten dosyanın yeriyle](../images/export-ready.jpg)
+![Dışa aktarmanın son sayfası, biten dosyanın yeriyle](../images/tr/export-ready.jpg)
 
 ZIP dosyası oyununun adını taşır. Onu arkadaşına gönder. Sonraki üç adımı [Arkadaşın Windows'ta ne görür?](export.tr.md#arkadaşın-windowsta-ne-görür) bölümü gösterir: dosyayı ayıklamak, programı açmak ve Windows'un sorusunu yanıtlamak.
 

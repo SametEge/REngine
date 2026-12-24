@@ -70,7 +70,7 @@ This is the whole list. The first table is the most important one. The exact lim
 | Nobody tried a room with two real computers. | So far two editors in two windows on one computer worked together. | Keep a copy of your project folder until you have seen that it works. |
 | Nobody tried separate AMD cards or Intel graphics. | They should work with DirectX 12 or Vulkan, but there is no proof. | If the picture looks wrong, choose another **Interface** under **Settings** › **Graphics**. |
 | Nobody tried a computer with an ARM processor. | Windows 11 can run many programs for Intel and AMD there. Nobody knows whether REngine works too. | Use a computer with an Intel or AMD processor. |
-| There is nothing for macOS and Linux. | Nobody built or started REngine there. | Use a computer with Windows. |
+| There is nothing for macOS and Linux. | GitHub builds the code there to check it, but nobody has started REngine there. | Use a computer with Windows. |
 | Nobody tried this version with a real AI account. | The tests replace the AI services and Meshy with stand-ins. | Read every request for approval before you accept it. |
 
 ### Windows and Setup
