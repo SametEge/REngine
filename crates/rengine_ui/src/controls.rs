@@ -234,6 +234,11 @@ pub(crate) enum Icon {
     Plus,
     Folder,
     File,
+    Export,
+    Check,
+    Warning,
+    Blocker,
+    Later,
     Focus,
     Reset,
     Transform,
@@ -478,6 +483,25 @@ pub(crate) fn icon(p: &Painter, center: Pos2, size: f32, symbol: Icon, color: Co
             path(&[(12., 2.), (12., 6.), (16., 6.)]);
             segment(7., 10., 13., 10.);
             segment(7., 13., 11., 13.);
+        }
+        Icon::Export => {
+            path(&[(3., 11.), (3., 18.), (17., 18.), (17., 11.)]);
+            path(&[(6., 6.), (10., 2.), (14., 6.)]);
+            segment(10., 2., 10., 13.);
+        }
+        Icon::Check => path(&[(3., 10.5), (8., 15.5), (17., 5.)]),
+        Icon::Warning => {
+            path(&[(10., 2.), (19., 18.), (1., 18.), (10., 2.)]);
+            segment(10., 8., 10., 12.);
+            p.circle_filled(t(10., 15.2), s.max(0.8), color);
+        }
+        Icon::Blocker => {
+            p.circle_stroke(center, 8. * s, stroke);
+            segment(7., 7., 13., 13.);
+            segment(7., 13., 13., 7.);
+        }
+        Icon::Later => {
+            p.circle_stroke(center, 5. * s, stroke);
         }
         Icon::Focus => {
             for x in [-1., 1.] {

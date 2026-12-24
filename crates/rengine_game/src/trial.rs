@@ -19,6 +19,9 @@ const TICK: Duration = Duration::from_nanos(1_000_000_000_u64.div_ceil(FIXED_HZ 
 /// Free ground around the goals of a scene without a floor.
 const MARGIN: f32 = 12.;
 const MAX_CELLS: usize = 200_000;
+/// Space that a route keeps to every side. A walking player moves twice as far in one tick,
+/// so nobody can aim much better than this.
+const ROOM: f32 = 0.03;
 /// Longest attempt in game time, ten minutes.
 const MAX_TICKS: u32 = 10 * 60 * FIXED_HZ;
 
@@ -100,8 +103,12 @@ pub fn run(
 /// Steps along both axes from the start of a search.
 type Cell = (i32, i32);
 
+/// Roles and places of the objects that are still to be reached.
+type Goals = BTreeMap<EntityUid, (Gameplay, Transform)>;
+
 enum Search {
-    Route(Vec<Cell>, Vec3),
+    /// Places to walk to, one after the other.
+    Route(Vec<Vec3>),
     Nothing,
     Stopped,
 }
@@ -144,8 +151,8 @@ impl Walker<'_> {
         &mut self,
         scene: &ProjectSnapshot,
     ) -> Result<(Outcome, Vec<EntityUid>), SimulationError> {
-        let mut coins = BTreeMap::new();
-        let mut finish = BTreeMap::new();
+        let mut coins = Goals::new();
+        let mut finish = Goals::new();
         for (&id, data) in scene.entities() {
             let Some(role) = data.gameplay.filter(|_| !data.components.hidden) else {
                 continue;
@@ -166,15 +173,16 @@ impl Walker<'_> {
         let limits = self.limits(scene, coins.values().chain(finish.values()));
         for targets in [&mut coins, &mut finish] {
             loop {
-                targets.retain(|id, _| !self.game.collected(*id));
+                let left: BTreeSet<_> = self.game.objects().map(|(id, _)| id).collect();
+                targets.retain(|id, _| left.contains(id));
                 if targets.is_empty() || self.done() {
                     break;
                 }
                 if self.ticks > MAX_TICKS || (self.stop)() {
                     return Ok((Outcome::Stopped, vec![]));
                 }
-                match self.search(targets, limits) {
-                    Search::Route(cells, origin) => self.walk(&cells, origin)?,
+                match self.find(targets, limits) {
+                    Search::Route(places) => self.walk(&places)?,
                     Search::Nothing => {
                         return Ok((Outcome::Unfinished, targets.keys().copied().collect()));
                     }
@@ -217,21 +225,33 @@ impl Walker<'_> {
         [low - Vec3::splat(MARGIN), high + Vec3::splat(MARGIN)]
     }
 
-    fn cell_size(&self) -> f32 {
-        self.game.round().map_or(0.5, |r| r.radius.clamp(0.1, 0.5))
+    fn edge(from: Vec3, to: Vec3) -> [i32; 4] {
+        [from.x, from.z, to.x, to.z].map(|v| (v * 1000.).round() as i32)
     }
 
-    fn edge(from: Vec3, to: Vec3) -> [i32; 4] {
-        [from.x, from.z, to.x, to.z].map(|v| (v * 20.).round() as i32)
+    /// Way to the nearest goal. A narrow passage can lie between the places of a coarse grid,
+    /// so the grid gets finer before the goals count as out of reach.
+    fn find(&self, targets: &Goals, limits: [Vec3; 2]) -> Search {
+        let coarse = self
+            .game
+            .round()
+            .map_or(0.5, |round| round.radius.clamp(0.1, 0.5));
+        let mut found = self.search(targets, limits, coarse);
+        for part in [0.5, 0.25, 0.125] {
+            if !matches!(found, Search::Nothing) {
+                break;
+            }
+            found = match self.search(targets, limits, coarse * part) {
+                // The first answer still holds when a closer look takes too long.
+                Search::Stopped => return Search::Nothing,
+                found => found,
+            };
+        }
+        found
     }
 
     /// Shortest route on a grid that starts exactly where the player stands.
-    fn search(
-        &self,
-        targets: &BTreeMap<EntityUid, (Gameplay, Transform)>,
-        [low, high]: [Vec3; 2],
-    ) -> Search {
-        let size = self.cell_size();
+    fn search(&self, targets: &Goals, [low, high]: [Vec3; 2], size: f32) -> Search {
         let origin = self.position();
         let Some(round) = self.game.round() else {
             return Search::Nothing;
@@ -246,18 +266,21 @@ impl Walker<'_> {
                 return Search::Stopped;
             }
             let here = place(cell);
-            if targets
-                .values()
-                .any(|(role, t)| round.touches(here, *role, t))
-            {
+            // A single exact point of contact is no goal for a person.
+            let reached = |(role, t): &(Gameplay, Transform)| {
+                [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z]
+                    .into_iter()
+                    .all(|side| round.touches(here + side * ROOM, *role, t))
+            };
+            if targets.values().any(reached) {
                 let mut route = vec![];
                 let mut step = cell;
                 while step != (0, 0) {
-                    route.push(step);
+                    route.push(place(step));
                     step = from[&step];
                 }
                 route.reverse();
-                return Search::Route(route, origin);
+                return Search::Route(route);
             }
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let next = (cell.0 + dx, cell.1 + dz);
@@ -268,7 +291,7 @@ impl Walker<'_> {
                     || there.x > high.x
                     || there.z > high.z
                     || self.blocked.contains(&Self::edge(here, there))
-                    || !self.game.open(there)
+                    || !self.game.passes(here, there, ROOM)
                 {
                     continue;
                 }
@@ -279,12 +302,10 @@ impl Walker<'_> {
         Search::Nothing
     }
 
-    /// Click from cell to cell. A step that ends elsewhere is remembered as blocked.
-    fn walk(&mut self, cells: &[Cell], origin: Vec3) -> Result<(), SimulationError> {
-        let size = self.cell_size();
-        let mut from = origin;
-        for &(x, z) in cells {
-            let to = origin + Vec3::new(x as f32, 0., z as f32) * size;
+    /// Click from place to place. A step that ends elsewhere is remembered as blocked.
+    fn walk(&mut self, places: &[Vec3]) -> Result<(), SimulationError> {
+        let mut from = self.position();
+        for &to in places {
             self.game.navigate_to(to);
             // Crossing one cell takes a few ticks, even at the smallest step.
             for _ in 0..FIXED_HZ {
@@ -296,13 +317,13 @@ impl Walker<'_> {
             if self.done() {
                 return Ok(());
             }
-            if (self.position() - to).length() > 0.02 {
+            if (self.position() - to).length() > 0.005 {
                 self.blocked.insert(Self::edge(from, to));
                 return Ok(());
             }
             from = to;
         }
-        if cells.is_empty() {
+        if places.is_empty() {
             // Standing on the goal. The next tick makes the contact.
             self.tick(Vec3::ZERO)?;
         }
@@ -314,7 +335,7 @@ impl Walker<'_> {
 mod tests {
     use super::*;
     use crate::course;
-    use rengine_core::{SceneOp, Shape};
+    use rengine_core::{SceneEntity, SceneError, SceneOp, Shape};
 
     type Check = Result<(), Box<dyn std::error::Error>>;
 
@@ -322,13 +343,24 @@ mod tests {
         run(Game::new(scene, &[], None, |_| false)?, scene, || false)
     }
 
-    fn wall(at: [f32; 3], scale: [f32; 3]) -> SceneOp {
+    fn piece(at: [f32; 3], scale: [f32; 3]) -> SceneEntity {
         let mut data = course::coin(0, None, false);
         data.gameplay = None;
-        data.name = "Wall".into();
+        data.name = "Piece".into();
         data.shape = Shape::Cube;
         data.transform.translation = at;
         data.transform.scale = scale;
+        data
+    }
+
+    fn find(scene: &ProjectSnapshot, at: [f32; 3]) -> Result<EntityUid, SceneError> {
+        let mut objects = scene.entities().iter();
+        let found = objects.find(|(_, d)| d.transform.translation == at);
+        found.map(|(id, _)| *id).ok_or(SceneError::MissingEntity)
+    }
+
+    fn wall(at: [f32; 3], scale: [f32; 3]) -> SceneOp {
+        let mut data = piece(at, scale);
         data.components.collider = true;
         SceneOp::SpawnEntity {
             entity: EntityUid::generate(),
@@ -348,6 +380,141 @@ mod tests {
         let around = play(&scene)?;
         assert_eq!(around.outcome, Outcome::Finished, "{around:?}");
         assert!(around.seconds > trial.seconds);
+        Ok(())
+    }
+
+    /// Two islands of eight meters with a finish on the far one, and the pieces between them.
+    fn islands(between: Vec<SceneEntity>) -> Result<ProjectSnapshot, SceneError> {
+        let mut scene = ProjectSnapshot::default();
+        let mut player = piece([0., 0.5, 4.], [1.; 3]);
+        player.gameplay = Some(Gameplay::Player);
+        let mut finish = piece([0., 0.055, -12.], [3., 0.11, 1.]);
+        finish.gameplay = Some(Gameplay::Finish);
+        let mut objects = vec![
+            player,
+            finish,
+            piece([0., -0.25, 4.], [8., 0.5, 8.]),
+            piece([0., -0.25, -10.], [8., 0.5, 8.]),
+        ];
+        objects.extend(between);
+        let spawn = |data| SceneOp::SpawnEntity {
+            entity: EntityUid::generate(),
+            data,
+        };
+        scene.edit(&objects.into_iter().map(spawn).collect::<Vec<_>>())?;
+        Ok(scene)
+    }
+
+    #[test]
+    fn narrow_ways_beside_the_grid_are_found_but_exact_fits_are_not() -> Check {
+        let bridge = |width, x| islands(vec![piece([x, -0.25, -3.], [width, 0.5, 6.])]);
+        for (width, x) in [(1.5, 2.25), (1.4, 2.25), (1.2, 2.25), (1.2, -1.87)] {
+            let trial = play(&bridge(width, x)?)?;
+            assert_eq!(
+                trial.outcome,
+                Outcome::Finished,
+                "{width} m at {x}: {trial:?}"
+            );
+        }
+        // The player is one meter wide. Nobody hits a bridge of the same width by hand.
+        let trial = play(&bridge(1., 2.)?)?;
+        assert_eq!(trial.outcome, Outcome::Unfinished);
+        assert_eq!(trial.missed.len(), 1);
+        // A gap that a coarse grid would step over.
+        let mut gap = bridge(3., 0.)?;
+        gap.edit(&[SceneOp::DeleteEntity {
+            entity: find(&gap, [0., -0.25, -3.])?,
+        }])?;
+        let halves = [-1.4, -4.6].map(|z| SceneOp::SpawnEntity {
+            entity: EntityUid::generate(),
+            data: piece([0., -0.25, z], [3., 0.5, 2.8]),
+        });
+        gap.edit(&halves)?;
+        assert_eq!(play(&gap)?.outcome, Outcome::Unfinished);
+        // The same for a doorway in a wall that is only a little wider than the player.
+        let door = |x: f32, width: f32| {
+            let wall = |from: f32, to: f32| {
+                let mut wall = piece([(from + to) / 2., 0.5, 2.], [to - from, 1., 0.2]);
+                wall.components.collider = true;
+                wall
+            };
+            islands(vec![
+                piece([0., -0.25, -3.], [3., 0.5, 6.]),
+                wall(-4., x - width / 2.),
+                wall(x + width / 2., 4.),
+            ])
+        };
+        assert_eq!(play(&door(1.28, 1.2)?)?.outcome, Outcome::Finished);
+        assert_eq!(play(&door(1.28, 0.95)?)?.outcome, Outcome::Unfinished);
+        Ok(())
+    }
+
+    #[test]
+    fn a_tight_start_is_left_like_in_the_game() -> Check {
+        let bridge = piece([0., -0.25, -3.], [3., 0.5, 6.]);
+        let start = |at: [f32; 3], more: Vec<SceneEntity>| -> Result<_, SceneError> {
+            let mut scene = islands([vec![bridge.clone()], more].concat())?;
+            let entity = find(&scene, [0., 0.5, 4.])?;
+            let mut data = scene.entities()[&entity].clone();
+            data.transform.translation = at;
+            scene.edit(&[SceneOp::Replace { entity, data }])?;
+            Ok(scene)
+        };
+        // Half over the edge in the corner of the island.
+        let corner = start([3.8, 0.5, 7.8], vec![])?;
+        assert_eq!(play(&corner)?.outcome, Outcome::Finished);
+        // On a beam that is narrower than the player.
+        let beam = piece([0., -0.25, 14.], [0.8, 0.5, 12.]);
+        let beam = start([0., 0.5, 18.], vec![beam])?;
+        assert_eq!(play(&beam)?.outcome, Outcome::Finished);
+        // A little inside a solid crate.
+        let mut block = piece([1.4, 0.5, 5.], [1.; 3]);
+        block.components.collider = true;
+        let inside = start([0.5, 0.5, 5.], vec![block])?;
+        assert_eq!(play(&inside)?.outcome, Outcome::Finished);
+        Ok(())
+    }
+
+    #[test]
+    fn a_goal_that_only_an_exact_touch_reaches_is_out_of_reach() -> Check {
+        let mut scene = course::build(1, false)?;
+        let entity = scene
+            .entities()
+            .iter()
+            .find(|(_, d)| d.gameplay == Some(Gameplay::Finish))
+            .map(|(id, _)| *id)
+            .ok_or("no finish")?;
+        let mut finish = scene.entities()[&entity].clone();
+        finish.transform.translation[1] = 0.5;
+        finish.transform.scale = [1.; 3];
+        finish.components.collider = true;
+        scene.edit(&[SceneOp::Replace {
+            entity,
+            data: finish.clone(),
+        }])?;
+        let trial = play(&scene)?;
+        assert_eq!(trial.outcome, Outcome::Unfinished, "{trial:?}");
+        assert_eq!((trial.score, trial.missed), (1, vec![entity]));
+        // The keys agree: the player stops in front of the block.
+        let mut game = Game::new(&scene, &[], None, |_| false)?;
+        for _ in 0..600 {
+            game.advance(TICK, Vec3::NEG_Z, &View::course())?;
+        }
+        assert!(game.round().is_some_and(|r| r.score == 1 && !r.finished));
+        finish.components.collider = false;
+        scene.edit(&[SceneOp::Replace {
+            entity,
+            data: finish,
+        }])?;
+        assert_eq!(play(&scene)?.outcome, Outcome::Finished);
+        // A high coin is only touched near the point below it, beside the first grid.
+        let mut high = course::coin(0, Some(1), false);
+        high.transform.translation = [1.3, 1.24, 1.2];
+        scene.edit(&[SceneOp::SpawnEntity {
+            entity: EntityUid::generate(),
+            data: high,
+        }])?;
+        assert_eq!(play(&scene)?.outcome, Outcome::Finished);
         Ok(())
     }
 
@@ -374,10 +541,7 @@ mod tests {
 
     #[test]
     fn scenes_without_a_goal_or_player_end_quickly() -> Check {
-        assert_eq!(
-            play(&ProjectSnapshot::default())?.outcome,
-            Outcome::Nobody
-        );
+        assert_eq!(play(&ProjectSnapshot::default())?.outcome, Outcome::Nobody);
         let mut scene = ProjectSnapshot::default();
         let mut player = course::coin(0, None, false);
         player.gameplay = Some(Gameplay::Player);

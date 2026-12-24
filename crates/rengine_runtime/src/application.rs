@@ -340,7 +340,8 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 || self.session.play.is_some()
                 || self.session.files.view.importing
                 || !context.input(|i| i.raw.hovered_files.is_empty());
-            due = next_draw(self.next_frame, animated, self.session.studio.view.busy);
+            let waiting = self.session.studio.view.busy || self.session.export.busy();
+            due = next_draw(self.next_frame, animated, waiting);
             if due.is_some_and(|at| now >= at) {
                 window.request_redraw();
                 due = None;

@@ -56,6 +56,7 @@ pub struct EditorSession {
     #[cfg(windows)]
     pub(super) window: Option<std::sync::Arc<winit::window::Window>>,
     pub(super) files: crate::projects::Projects,
+    pub(super) export: crate::export::Exporter,
     pub(super) flames: Vec<EntityUid>,
     pub(super) clipboard: Vec<(EntityUid, SceneEntity)>,
 }
@@ -117,6 +118,7 @@ impl EditorSession {
             #[cfg(windows)]
             window: None,
             files: Default::default(),
+            export: Default::default(),
             flames: initial.flames,
             clipboard: vec![],
         })

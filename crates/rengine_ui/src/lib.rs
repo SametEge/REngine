@@ -3,6 +3,7 @@
 pub mod accounts;
 mod assistant;
 mod controls;
+pub mod export;
 pub mod hub;
 mod locale;
 mod preferences;

@@ -5,6 +5,7 @@ use egui::{
 };
 use rengine_core::{EntityUid, ProjectSnapshot, Shape};
 use std::path::Path;
+mod export;
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 struct App {
@@ -1186,6 +1187,7 @@ fn every_message_of_the_editor_runtime_has_a_turkish_text() {
         include_str!("../application.rs"),
         include_str!("../frame.rs"),
         include_str!("cargo.rs"),
+        include_str!("../export.rs"),
         include_str!("../library.rs"),
         include_str!("../projects.rs"),
         include_str!("../session.rs"),

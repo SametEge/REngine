@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{EditorError, EditorSession, interaction::Camera, starter};
 
 mod accounts;
+mod advice;
 mod character;
 mod chat;
 mod context;
@@ -24,6 +25,7 @@ mod preferences;
 mod settings;
 #[cfg(test)]
 mod tests;
+pub(crate) use advice::Question;
 use character::Build;
 
 #[derive(Debug, Error)]

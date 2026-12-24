@@ -7,6 +7,11 @@ use rengine_core::{
 };
 use uuid::Uuid;
 
+/// Speed of a walking player in meters per second.
+pub(crate) const WALK: f32 = 3.6;
+/// Speed with the run key.
+const RUN: f32 = 6.;
+
 fn piece(
     name: &str,
     shape: Shape,
@@ -255,12 +260,16 @@ impl Round {
         })
     }
     /// The whole player stands on the ground, possibly across several pieces.
-    pub(crate) fn supported(&self, p: Vec3) -> bool {
+    fn supported(&self, p: Vec3) -> bool {
+        self.carries(p, self.radius)
+    }
+    /// The ground reaches this far to every side of a place.
+    pub(crate) fn carries(&self, p: Vec3, radius: f32) -> bool {
         self.floors.is_empty()
             || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
                 .into_iter()
                 .all(|side| {
-                    let point = Vec2::new(p.x, p.z) + side * self.radius;
+                    let point = Vec2::new(p.x, p.z) + side * radius;
                     self.floors.iter().any(|f| f.contains(point))
                 })
     }
@@ -269,7 +278,7 @@ impl Round {
         if self.finished {
             return;
         }
-        let step = dt * if run { 6. } else { 3.6 };
+        let step = dt * if run { RUN } else { WALK };
         let delta = if direction != Vec3::ZERO {
             self.target = None;
             direction * step
@@ -314,11 +323,15 @@ impl Round {
     }
     /// Whether a player at `position` reaches an object with a role.
     pub(crate) fn touches(&self, position: Vec3, role: Gameplay, t: &Transform) -> bool {
-        let offset = (position - Vec3::from(t.translation)).abs();
+        let offset = position - Vec3::from(t.translation);
         let half = Vec3::from(t.scale) * 0.5;
         match role {
             Gameplay::Collectible { .. } => offset.length() <= self.radius + half.max_element(),
-            Gameplay::Finish => (offset - half).max(Vec3::ZERO).length() <= self.radius,
+            Gameplay::Finish => {
+                // Seen from the finish itself, so that a turned one is reached where it lies.
+                let offset = Quat::from_array(t.rotation).inverse() * offset;
+                (offset.abs() - half).max(Vec3::ZERO).length() <= self.radius
+            }
             Gameplay::Player => false,
         }
     }
@@ -429,6 +442,29 @@ mod tests {
             ground(Shape::Cylinder, [0., -0.5, 0.], [10., 1., 10.]),
         ])?;
         assert!((walk(&mut disc, Vec3::X).x - 4.5).abs() < 0.02);
+        Ok(())
+    }
+
+    #[test]
+    fn a_turned_finish_is_reached_where_it_lies() -> Result<(), SceneError> {
+        let mut game = round(vec![player([0., 0.5, 0.])])?;
+        let mut finish = build(1, false)?
+            .entities()
+            .values()
+            .find(|d| d.gameplay == Some(Gameplay::Finish))
+            .map(|d| d.transform)
+            .ok_or(SceneError::MissingEntity)?;
+        finish.translation = [0., 0.055, 0.];
+        // The strip is three meters long and one meter deep.
+        for (turn, long, short) in [(0., Vec3::X, Vec3::Z), (90., Vec3::Z, Vec3::X)] {
+            finish.rotation = Quat::from_rotation_y(f32::to_radians(turn)).to_array();
+            for (side, reached) in [(long, true), (short, false)] {
+                game.finished = false;
+                game.position = Vec3::Y * 0.5 + side * 1.4;
+                game.contact(Gameplay::Finish, &finish);
+                assert_eq!(game.finished, reached, "{turn} degrees, {side}");
+            }
+        }
         Ok(())
     }
 

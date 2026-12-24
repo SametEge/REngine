@@ -3,9 +3,15 @@
 //! `data/game.json` describes one scene and the files it uses. Each file is compared with its
 //! checksum before it is decoded, so a damaged copy is reported instead of played wrong.
 
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
-use rengine_core::{EntityUid, ProjectSnapshot, SceneEntity, Shape};
+use rengine_core::{
+    EntityUid, ProjectSnapshot, SceneCommand, SceneEntity, SceneError, SceneOp, Shape,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -132,11 +138,67 @@ pub fn hex(digest: &[u8; 32]) -> String {
     })
 }
 
-/// Objects that are part of the running game. The meadow of the starter scene limits
-/// characters even while it is hidden.
-pub fn included(data: &SceneEntity) -> bool {
-    !data.components.hidden
-        || data.name == crate::character::MEADOW && data.shape == Shape::Cylinder
+/// The meadow of the starter scene limits characters by its name, even while it is hidden.
+fn meadow(data: &SceneEntity) -> bool {
+    data.name == crate::character::MEADOW && data.shape == Shape::Cylinder
+}
+
+/// Catalog entries and generated models that an object needs in the running game.
+pub fn needs(data: &SceneEntity) -> impl Iterator<Item = EntityUid> {
+    let c = &data.components;
+    let mesh = match data.shape {
+        Shape::Mesh(id) => Some(id),
+        _ => None,
+    };
+    let all = if c.hidden {
+        [None; 3]
+    } else {
+        [mesh, c.texture, c.sound]
+    };
+    all.into_iter().flatten()
+}
+
+/// The active scene with only the parts that a running game uses. Hidden objects, unused
+/// files, other scenes and every name that players cannot see stay behind.
+pub fn portable(scene: &ProjectSnapshot) -> Result<ProjectSnapshot, SceneError> {
+    let mut used = BTreeSet::new();
+    let mut ops = vec![SceneOp::SetLighting {
+        lighting: scene.lighting(),
+    }];
+    let kept = scene.entities().iter();
+    for (&entity, data) in kept.filter(|(_, d)| !d.components.hidden || meadow(d)) {
+        used.extend(needs(data));
+        let mut data = data.clone();
+        let label = data.components.hud || meadow(&data);
+        let c = &mut data.components;
+        c.parent = None;
+        c.locked = false;
+        if c.hidden {
+            c.texture = None;
+            c.sound = None;
+        }
+        if !label {
+            data.name = "Object".into();
+        }
+        ops.push(SceneOp::SpawnEntity { entity, data });
+    }
+    let files = scene.resources().iter();
+    ops.extend(
+        files
+            .filter(|(id, _)| used.contains(id))
+            .map(|(&id, value)| SceneOp::Resource {
+                id,
+                value: Some(value.clone()),
+            }),
+    );
+    let mut copy = ProjectSnapshot::default();
+    copy.edit(&ops)?;
+    if scene.alternate_keys() {
+        copy.edit(&[SceneOp::Scene {
+            command: SceneCommand::AlternateKeys(true),
+        }])?;
+    }
+    Ok(copy)
 }
 
 fn plain(file: &str) -> bool {
@@ -273,7 +335,7 @@ impl Package {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rengine_core::{Kind, Resource, SceneOp};
+    use rengine_core::{Kind, Resource};
     use std::fs;
 
     type Check = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -341,6 +403,83 @@ mod tests {
         assert_eq!((package.models.len(), package.images.len()), (1, 0));
         let game = package.start()?;
         assert_eq!(game.round().map(|r| r.goal), Some(4));
+        Ok(())
+    }
+
+    #[test]
+    fn a_portable_scene_plays_the_same_and_leaves_private_parts_behind() -> Check {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), |_| {})?;
+        let mut scene = Package::open(dir.path())?.scene;
+        let coin = |name: &str, change: fn(&mut SceneEntity)| {
+            let mut data = crate::course::coin(1, Some(9), true);
+            data.name = name.into();
+            change(&mut data);
+            SceneOp::SpawnEntity {
+                entity: EntityUid::generate(),
+                data,
+            }
+        };
+        let used = scene.resources().keys().next().copied();
+        let mut unused = scene.resources().values().next().cloned().ok_or("none")?;
+        unused.name = "Gizli taslak.gltf".into();
+        unused.source = EntityUid::generate();
+        let group = EntityUid::generate();
+        scene.edit(&[
+            SceneOp::Resource {
+                id: EntityUid::generate(),
+                value: Some(unused),
+            },
+            SceneOp::SpawnEntity {
+                entity: group,
+                data: SceneEntity {
+                    name: "Ayşe'ye sürpriz".into(),
+                    components: rengine_core::Components {
+                        empty: true,
+                        locked: true,
+                        ..Default::default()
+                    },
+                    gameplay: None,
+                    ..crate::course::coin(1, None, true)
+                },
+            },
+            coin("Gizli altın", |d| d.components.hidden = true),
+            coin(crate::character::MEADOW, |d| {
+                d.gameplay = None;
+                d.components.hidden = true;
+                d.shape = Shape::Cylinder;
+            }),
+            coin("Şövalye: Merhaba!", |d| {
+                d.gameplay = None;
+                d.components.hud = true;
+            }),
+        ])?;
+        scene.edit(&[SceneOp::Scene {
+            command: SceneCommand::AlternateKeys(true),
+        }])?;
+        scene.edit(&[SceneOp::Scene {
+            command: SceneCommand::New("Bitmemiş bölüm".into()),
+        }])?;
+        scene.open_startup()?;
+        let copy = portable(&scene)?;
+        let text = serde_json::to_string(&copy)?;
+        for private in ["Gizli", "Ayşe", "Bitmemiş", "Oyuncu"] {
+            assert!(!text.contains(private), "{private}");
+        }
+        assert!(text.contains("Şövalye: Merhaba!") && text.contains(crate::character::MEADOW));
+        assert_eq!(copy.resources().keys().next().copied(), used);
+        assert_eq!(copy.resources().len(), 1);
+        assert_eq!(copy.entities().len(), scene.entities().len() - 1);
+        assert!(copy.alternate_keys());
+        assert_eq!(copy.lighting(), scene.lighting());
+        // The same clicks lead to the same end.
+        let play = |scene: &ProjectSnapshot| {
+            let game = Game::new(scene, &[], None, |_| false)?;
+            crate::trial::run(game, scene, || false)
+        };
+        let result = play(&copy)?;
+        assert_eq!(result, play(&scene)?);
+        assert_eq!((result.score, result.goal), (4, 4));
         Ok(())
     }
 

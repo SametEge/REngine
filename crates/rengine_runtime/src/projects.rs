@@ -324,6 +324,8 @@ impl EditorSession {
             id.to_string()
         };
         self.studio.switch_project(&key);
+        let files = &mut self.files;
+        self.export.open(&mut files.view.export, &files.root, &key);
         self.grid = self.studio.view.settings.project.grid;
         self.camera = if game::Round::from_scene(&self.project).is_some() {
             Camera::at(rengine_game::View::course())
@@ -352,7 +354,7 @@ impl EditorSession {
         self.message = None;
         Ok(())
     }
-    fn save_project(&mut self) -> Result<()> {
+    pub(super) fn save_project(&mut self) -> Result<()> {
         let f = &mut self.files;
         let scene = f.folder.join(SCENE);
         let lock = fs::OpenOptions::new()
@@ -404,7 +406,10 @@ impl EditorSession {
             flames: self.flames.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&doc).map_err(|_| STORAGE)?;
-        if bytes.len() > MAX_SCENE || doc.scene.all_objects().count() > 50000 || !valid_name(&doc.name) {
+        if bytes.len() > MAX_SCENE
+            || doc.scene.all_objects().count() > 50000
+            || !valid_name(&doc.name)
+        {
             return Err(INVALID);
         }
         atomic(&scene, &bytes, true)?;

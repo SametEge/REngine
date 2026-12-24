@@ -5,6 +5,8 @@ use rengine_core::{OpBatch, ProjectSnapshot};
 
 use crate::{Action, PanelModel, PanelOutput, Panels};
 
+mod export;
+
 #[test]
 fn kanat_icon_is_transparent_and_theme_text_is_legible() -> Result<(), &'static str> {
     use crate::controls::*;

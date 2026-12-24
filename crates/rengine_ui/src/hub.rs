@@ -121,6 +121,8 @@ pub struct View {
     pub missing: Vec<rengine_core::EntityUid>,
     /// Live score of a scene with a player.
     pub score: Option<Score>,
+    /// Checks and results of the game export.
+    pub export: crate::export::View,
 }
 impl View {
     /// Normalized title including the original in-memory example.
@@ -213,6 +215,7 @@ impl Panels {
         self.expanded.clear();
         self.preview.clear();
         self.ai = Default::default();
+        self.export = Default::default();
     }
 
     pub(crate) fn connections(&mut self, ui: &mut Ui, model: &PanelModel<'_>) {

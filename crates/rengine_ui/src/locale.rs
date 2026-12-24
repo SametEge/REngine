@@ -3,6 +3,9 @@
 
 use std::{borrow::Cow, cell::Cell};
 
+mod export;
+pub(crate) use export::{counted, failure, issue, step};
+
 #[derive(Clone, Copy)]
 struct Display {
     turkish: bool,
@@ -434,6 +437,44 @@ fn editor_status(text: &str) -> Option<&'static str> {
             "Konum, döndürme veya ölçek geçerli aralığın dışında."
         }
         "The color is not valid." => "Renk geçersiz.",
+        // Phase 6C, game export
+        "Folder for the finished game" => "Oyunun kaydedileceği klasör",
+        "This scene has no project folder. Create a project in the Project Center first." => {
+            "Bu sahnenin proje klasörü yok. Önce Proje Merkezi’nde bir proje oluşturun."
+        }
+        "Save the project first. The export uses the saved files." => {
+            "Önce projeyi kaydedin. Dışa aktarma kayıtlı dosyaları kullanır."
+        }
+        "The work stopped unexpectedly. Your project did not change. Try again." => {
+            "İşlem beklenmedik şekilde durdu. Projeniz değişmedi. Yeniden deneyin."
+        }
+        "The AI account changed. Read the receiver again before you send. Nothing was sent." => {
+            "YZ hesabı değişti. Göndermeden önce alıcıyı yeniden okuyun. Hiçbir şey gönderilmedi."
+        }
+        "The AI sent an empty answer. Try again or choose another model." => {
+            "YZ boş bir yanıt gönderdi. Yeniden deneyin veya başka bir model seçin."
+        }
+        "Provider credit or spending limit reached. No automatic resubmission." => {
+            "Sağlayıcının kredi veya harcama sınırına ulaşıldı. İstek kendiliğinden yeniden gönderilmez."
+        }
+        "Billing issue. Check account balance and request cost." => {
+            "Ödeme sorunu. Hesap bakiyesini ve isteğin ücretini kontrol edin."
+        }
+        "Temporary provider rate limit. Wait before retrying." => {
+            "Sağlayıcı istekleri kısa süreliğine sınırladı. Yeniden denemeden önce biraz bekleyin."
+        }
+        "It behaves differently from Play in the editor." => {
+            "Editördeki Oynat’tan farklı davranıyor."
+        }
+        "The game files are missing. Extract the whole ZIP file to a folder and start the game from there." => {
+            "Oyun dosyaları bulunamadı. ZIP dosyasının tamamını bir klasöre çıkarın ve oyunu oradan başlatın."
+        }
+        "The game files are damaged. Extract the ZIP file again." => {
+            "Oyun dosyaları bozuk. ZIP dosyasını yeniden çıkarın."
+        }
+        "This game needs a newer version of its program." => {
+            "Bu oyun, programının daha yeni bir sürümünü gerektiriyor."
+        }
         _ => return None,
     })
 }
@@ -549,6 +590,18 @@ const NAMED: &[(&str, &str, &str)] = &[
         " edit(s) applied. Undo is available.",
         "{} düzenleme uygulandı. Geri alabilirsiniz.",
     ),
+    // Phase 6C, game export
+    (
+        "“",
+        "” is missing or damaged. Extract the ZIP file again.",
+        "“{}” eksik veya bozuk. ZIP dosyasını yeniden çıkarın.",
+    ),
+    (
+        "invalid fixed update schedule: ",
+        "",
+        "Oyun kuralları sıraya konamadı: {}",
+    ),
+    ("fixed update failed: ", "", "Bir oyun kuralı durdu: {}"),
 ];
 
 fn connection_reason(text: &str) -> Cow<'_, str> {

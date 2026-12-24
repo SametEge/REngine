@@ -24,6 +24,7 @@ pollster.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 rengine_ecs.workspace = true
+rengine_export.workspace = true
 rengine_game.workspace = true
 rengine_render.workspace = true
 rengine_ui.workspace = true

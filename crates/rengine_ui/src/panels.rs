@@ -210,6 +210,7 @@ pub(crate) enum Dialog {
     Snapshot,
     Drafts,
     Review,
+    Export,
 }
 
 /// Local, transient state. No drafts, preferences or secrets enter scene data.
@@ -231,6 +232,7 @@ pub struct Panels {
     pub(super) ai: crate::assistant::Assistant,
     pub(super) draft: String,
     pub(super) drafts: Vec<String>,
+    pub(crate) export: crate::export::Form,
 }
 
 fn child(ui: &mut Ui, id: &str, rect: Rect) -> Ui {
@@ -619,6 +621,11 @@ impl Panels {
         {
             self.dialog = Some(Dialog::Room);
         }
+        let space = Rect::from_min_max(
+            pos2(center + 86., room.top()),
+            pos2(room.left() - 8., room.bottom()),
+        );
+        self.export_button(ui, space, model);
     }
 
     pub(crate) fn modal(&mut self, ctx: &Context, dialog: Dialog, model: &PanelModel<'_>) {
@@ -632,6 +639,10 @@ impl Panels {
         let modal = egui::Modal::new(egui::Id::new("project_dialog")).frame(frame);
         let response = modal.show(ctx, |ui| self.dialog_contents(ui, dialog, model));
         if response.should_close() {
+            let outside = response.backdrop_response.clicked();
+            if matches!(dialog, Dialog::Export) && !self.leave_export(&model.home.export, outside) {
+                return;
+            }
             if matches!(dialog, Dialog::Review)
                 && model.assistant.review.as_ref().is_some_and(|r| !r.preview)
                 && self.ai.request.is_none()
@@ -648,6 +659,7 @@ impl Panels {
         let title = match dialog {
             Dialog::Settings => return self.settings_contents(ui, model),
             Dialog::Account => return self.ai.accounts(ui, model, self.logo.as_ref()),
+            Dialog::Export => return self.export_contents(ui, model),
             Dialog::Room => tr("Room details", "Oda ayrıntıları"),
             Dialog::Review => tr("Review details", "İnceleme ayrıntıları"),
             Dialog::Snapshot => "scene.json",
@@ -689,7 +701,7 @@ impl Panels {
                     "Birlikte düzenleme bu sürümde yok. Projenizi başka kimse göremez.",
                 ));
             }
-            Dialog::Settings | Dialog::Account => {}
+            Dialog::Settings | Dialog::Account | Dialog::Export => {}
             Dialog::Review => {
                 if let Some(review) = &model.assistant.review {
                     ui.strong(crate::locale::feedback(&review.title));

@@ -7,7 +7,10 @@ use glam::{Mat3, Quat, Vec3};
 use rengine_core::{EntityUid, Gameplay, ProjectSnapshot, Shape, Transform};
 use rengine_ecs::{FIXED_HZ, Simulation, SimulationError, World};
 
-use crate::{Player, View, course::Round};
+use crate::{
+    Player, View,
+    course::{Round, WALK},
+};
 
 /// Length of one tick in seconds.
 pub(crate) const STEP: f32 = 1.0 / FIXED_HZ as f32;
@@ -316,22 +319,29 @@ impl Game {
         Ok(())
     }
 
-    /// Whether the round's player can stand at `p`: on the ground and outside every obstacle.
-    pub(crate) fn open(&self, p: Vec3) -> bool {
+    /// Whether the rules let the round's player walk straight along one axis, with `room` to
+    /// spare on every side. Only a start that is already tight may be left without it.
+    pub(crate) fn passes(&self, from: Vec3, to: Vec3, room: f32) -> bool {
         let Some(controls) = self.controls() else {
             return false;
         };
         let Some(round) = &controls.round else {
             return false;
         };
-        round.supported(p)
-            && !controls.obstacles.iter().any(|b| {
-                b.id != round.id
-                    && (p - b.center)
-                        .abs()
-                        .cmplt(b.half + Vec3::splat(round.radius))
-                        .all()
-            })
+        let wide = round.radius + room;
+        // No spare height, because the player touches the ground that it stands on.
+        let half = Vec3::new(wide, round.radius, wide);
+        let count = ((to - from).length() / (WALK * STEP)).ceil().max(1.);
+        let mut here = from;
+        (1..=count as u32).all(|n| {
+            let next = from + (to - from) * (n as f32 / count);
+            let carried = |radius| round.carries(next, radius) || !round.carries(here, radius);
+            let free = carried(round.radius)
+                && carried(wide)
+                && play_motion(&controls.obstacles, round.id, half, here, next) == next;
+            here = next;
+            free
+        })
     }
 }
 

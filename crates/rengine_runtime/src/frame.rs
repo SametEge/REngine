@@ -333,6 +333,7 @@ fn editor_pass(
     session.poll_import();
     session.sync_files();
     session.poll_studio();
+    session.poll_export(panels);
     panels.sync_preferences(&session.studio.view.settings);
     if let Some(prompt) = session.studio.unsent.take() {
         panels.restore_prompt(prompt);
@@ -568,6 +569,9 @@ fn editor_pass(
         session.project_command(command, panels);
         actions.clear();
         preview = None;
+    }
+    if let Some(command) = panels.take_export_command() {
+        session.export_command(command);
     }
     if let Some(request) = panels.take_request() {
         let draft = match &request {

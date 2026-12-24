@@ -43,9 +43,7 @@ impl Player {
         let boundary = scene
             .entities()
             .values()
-            .find(|data| {
-                data.name == MEADOW && data.shape == rengine_core::Shape::Cylinder
-            })
+            .find(|data| data.name == MEADOW && data.shape == rengine_core::Shape::Cylinder)
             .and_then(|data| {
                 let [x, _, z] = data.transform.translation;
                 let [w, _, d] = data.transform.scale;

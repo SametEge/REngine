@@ -1,6 +1,7 @@
 //! Native desktop composition, local authoring and isolated playtests.
 
 mod application;
+mod export;
 mod frame;
 mod history;
 mod interaction;
