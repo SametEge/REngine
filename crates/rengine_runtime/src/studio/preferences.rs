@@ -28,7 +28,7 @@ impl Studio {
         let (mut prefs, warning) = settings::load(root, self.key());
         if !root.join("settings/user.json").exists() && !root.join("chat/pine-ridge.json").exists()
         {
-            prefs.user.turkish = true;
+            prefs.user.turkish = crate::startup::turkish(self.locale.as_deref());
         }
         self.view.settings_warning = warning;
         let p = &mut prefs.project;
@@ -313,6 +313,25 @@ mod tests {
         assert!(!temp.path().join("settings/projects").exists());
         drop(e);
         assert!(!open(temp.path())?.studio.view.settings.user.turkish);
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_profile_starts_in_the_language_of_the_system() -> Test {
+        let temp = tempfile::tempdir()?;
+        let start = |locale: &str| -> Result<EditorSession> {
+            let mut e = EditorSession::starter()?;
+            e.studio.character_dir = Some(temp.path().join("characters"));
+            e.studio.locale = Some(locale.into());
+            e.studio.load_preferences();
+            Ok(e)
+        };
+        assert!(start("tr-TR")?.studio.view.settings.user.turkish);
+        let mut e = start("de-DE")?;
+        assert!(!e.studio.view.settings.user.turkish);
+        // The own choice counts from now on, also on a computer in another language.
+        e.dispatch(Request::Language(true))?;
+        assert!(start("en-US")?.studio.view.settings.user.turkish);
         Ok(())
     }
 

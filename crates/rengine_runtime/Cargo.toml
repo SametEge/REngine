@@ -14,6 +14,7 @@ workspace = true
 serde.workspace = true
 sha2 = "0.11"
 serde_json.workspace = true
+sys-locale = "0.3"
 tempfile = "3.27"
 tokio.workspace = true
 rengine_core.workspace = true

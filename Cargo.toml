@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rengine_*"]
+members = ["crates/rengine_*", "installer/package", "installer/setup"]
 resolver = "3"
 
 [workspace.package]
@@ -55,3 +55,8 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 unimplemented = "deny"
+
+# The programs of the Windows Setup, built by `cargo run -p rengine_package`.
+[profile.dist]
+inherits = "release"
+strip = "symbols"

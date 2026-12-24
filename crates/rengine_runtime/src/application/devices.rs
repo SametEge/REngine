@@ -8,7 +8,7 @@ use std::{
 use rengine_render::gpu::Fault;
 use winit::event_loop::ActiveEventLoop;
 
-use super::{Desktop, WindowState};
+use super::{Desktop, UserEvent, WindowState};
 use crate::{
     EditorError, EditorSession,
     graphics::{
@@ -163,7 +163,7 @@ impl Desktop {
         let proxy = self.proxy.clone();
         move |event| {
             // Without an event loop the event ends here, together with its device.
-            let _ = proxy.send_event(event);
+            let _ = proxy.send_event(UserEvent::Graphics(event));
         }
     }
 }

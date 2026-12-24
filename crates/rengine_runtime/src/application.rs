@@ -1,7 +1,7 @@
 //! Native surface lifetime. Only the event loop owns the live window.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,13 +12,14 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{DeviceEvent, DeviceId, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    window::{Window, WindowId},
+    window::{UserAttentionType, Window, WindowId},
 };
 
 use crate::{
     EditorError, EditorSession,
     frame::Frame,
-    graphics::{Graphics, pace, start::Event},
+    graphics::{Graphics, pace, start},
+    startup::{Arrival, Handle},
 };
 
 mod capture;
@@ -49,6 +50,14 @@ enum WindowState {
     },
 }
 
+/// Everything that other threads tell the window.
+pub(super) enum UserEvent {
+    /// A graphics worker has news.
+    Graphics(start::Event),
+    /// A later start, or the project named at the first one.
+    Arrive(Arrival),
+}
+
 struct Desktop {
     capture: Capture<Window>,
     motion: Motion<DeviceId>,
@@ -58,7 +67,7 @@ struct Desktop {
     panels: Panels,
     graphics: Graphics,
     watch: devices::Watch,
-    proxy: EventLoopProxy<Event>,
+    proxy: EventLoopProxy<UserEvent>,
     error: Option<EditorError>,
     title: String,
     next_frame: Instant,
@@ -120,6 +129,30 @@ impl Desktop {
         Ok(())
     }
 
+    /// Answer another start first, because a large project takes longer to load.
+    fn arrive(&mut self, arrival: Arrival) {
+        let window = match &self.state {
+            WindowState::Active { window, .. } => Some(window),
+            WindowState::Suspended => None,
+        };
+        if let Some(shown) = arrival.shown {
+            if let Some(window) = window {
+                window.set_minimized(false);
+                window.focus_window();
+                // Windows may keep the focus where it is. The taskbar shows the place then.
+                window.request_user_attention(Some(UserAttentionType::Informational));
+            }
+            let _ = shown.send(());
+        }
+        if let Some(project) = arrival.project {
+            self.session.open_outside(&project, &mut self.panels);
+        }
+        if let Some(window) = window {
+            self.awake_until = Instant::now() + LINGER;
+            window.request_redraw();
+        }
+    }
+
     fn fail(&mut self, events: &ActiveEventLoop, error: EditorError) {
         self.capture.release();
         self.error = Some(error);
@@ -127,7 +160,7 @@ impl Desktop {
     }
 }
 
-impl ApplicationHandler<Event> for Desktop {
+impl ApplicationHandler<UserEvent> for Desktop {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if matches!(self.state, WindowState::Suspended)
             && let Err(error) = self.open(events)
@@ -172,8 +205,11 @@ impl ApplicationHandler<Event> for Desktop {
         events.set_control_flow(ControlFlow::Wait);
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, event: Event) {
-        self.receive(events, event);
+    fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            UserEvent::Graphics(event) => self.receive(events, event),
+            UserEvent::Arrive(arrival) => self.arrive(arrival),
+        }
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -318,8 +354,12 @@ impl ApplicationHandler<Event> for Desktop {
 }
 
 /// Run the native editor on the platform's main thread until the window closes.
-pub fn run() -> Result<(), EditorError> {
-    let events = EventLoop::<Event>::with_user_event().build()?;
+///
+/// `project` names a folder or its scene file to open first. `ready` receives the way in for
+/// later starts, before the window appears.
+pub fn run(project: Option<PathBuf>, ready: impl FnOnce(Handle)) -> Result<(), EditorError> {
+    let events = EventLoop::<UserEvent>::with_user_event().build()?;
+    ready(Handle(events.create_proxy()));
     let mut desktop = Desktop {
         capture: Capture::default(),
         motion: Motion::default(),
@@ -335,11 +375,20 @@ pub fn run() -> Result<(), EditorError> {
         next_frame: Instant::now(),
         awake_until: Instant::now(),
     };
+    desktop.session.studio.locale = sys_locale::get_locale();
     desktop.session.studio.start()?;
     desktop.session.start_projects();
     let characters = desktop.session.studio.character_dir.as_deref();
     desktop.graphics = Graphics::open(characters.and_then(Path::parent));
     desktop.session.grid = desktop.session.studio.view.settings.project.grid;
+    if project.is_some() {
+        // The window comes first, so that a large project does not delay it.
+        let first = Arrival {
+            project,
+            shown: None,
+        };
+        let _ = desktop.proxy.send_event(UserEvent::Arrive(first));
+    }
     let result = events.run_app(&mut desktop);
     desktop.end_device();
     result?;

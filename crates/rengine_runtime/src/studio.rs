@@ -143,6 +143,8 @@ pub(super) struct Studio {
     verified: Vec<(Provider, String)>,
     pub(super) unsent: Option<String>,
     pub(super) character_dir: Option<std::path::PathBuf>,
+    /// Language of the system, for a profile without a choice of its own.
+    pub(super) locale: Option<String>,
     jobs: Vec<Uuid>,
     runtime: Option<Runtime>,
     job: Option<Job>,

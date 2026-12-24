@@ -1,13 +1,6 @@
-//! Native desktop editor for REngine.
+//! The program file of the editor. See the library of this crate for its arguments.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::process::ExitCode;
-
-fn main() -> ExitCode {
-    match rengine_runtime::run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("REngine: {error}");
-            ExitCode::FAILURE
-        }
-    }
+fn main() -> std::process::ExitCode {
+    rengine_editor::main()
 }

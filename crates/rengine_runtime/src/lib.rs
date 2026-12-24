@@ -10,6 +10,7 @@ mod library;
 mod projects;
 mod session;
 mod starter;
+mod startup;
 mod studio;
 
 use rengine_game::course as game;
@@ -19,6 +20,7 @@ pub use rengine_core::PROTOCOL_VERSION;
 pub use rengine_ecs::FIXED_HZ;
 pub use rengine_render::VIEWPORT_FORMAT;
 pub use session::{EditorSession, PlaySession};
+pub use startup::{Handle, PERSONAL, profile};
 
 use rengine_render::RenderError;
 use thiserror::Error;

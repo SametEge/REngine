@@ -1,0 +1,56 @@
+REngine {version}
+==================
+
+REngine is a 3D game editor for Windows. You can make games without writing code.
+
+
+START
+
+  Installed with Setup: open REngine in the Start menu.
+  Portable archive: extract the whole folder first, then open rengine_editor.exe.
+
+  REngine needs a 64-bit Windows 10 (version 1809 or newer) or Windows 11 and a graphics card
+  with DirectX 12 or Vulkan. Nothing else has to be installed.
+
+
+"WINDOWS PROTECTED YOUR PC"
+
+  REngine has no digital signature yet. So Windows does not know its publisher and shows this
+  warning when you open the downloaded file for the first time.
+
+  1. Compare the file with SHA256SUMS from the page of the download, as shown below.
+  2. Choose "More info" and then "Run anyway".
+
+  If something looks wrong, do not open the file. Windows 11 with Smart App Control can block
+  programs without a signature completely. Do not switch that protection off for REngine.
+
+
+COMPARE THE FILE
+
+  Open PowerShell in the folder of the download and write:
+
+      Get-FileHash .\REngine-{version}-Setup.exe
+
+  The long number has to be the one in SHA256SUMS. Upper and lower case do not matter. The same
+  number means that the file arrived unchanged. It does not prove who made the file.
+
+
+YOUR FILES
+
+  Settings, chats and new projects are in %LOCALAPPDATA%\REngine, never in the program folder.
+  Keys of AI accounts are in Windows Credential Manager. An update keeps all of them.
+
+
+REMOVE
+
+  Installed with Setup: Windows Settings > Apps > Installed apps > REngine > Uninstall.
+  Your projects and settings stay. Setup asks separately if you want to delete them too.
+  Portable archive: delete the folder. Your projects and settings stay as well.
+
+
+LICENSE
+
+  MIT License or Apache License 2.0, as you prefer. The folder "licenses" holds both and the
+  licenses of the work of other people inside REngine.
+
+  Source code, new versions and help: {repository}

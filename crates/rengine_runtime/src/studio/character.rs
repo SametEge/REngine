@@ -43,11 +43,7 @@ pub(super) struct Build {
 }
 
 fn root() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .map(|p| p.join("REngine/characters"))
+    crate::startup::profile().map(|p| p.join("characters"))
 }
 
 fn save(dir: &Path, name: String, bytes: &[u8]) -> Result<()> {

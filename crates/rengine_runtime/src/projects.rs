@@ -23,6 +23,7 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 const STORAGE: &str = "Could not write the file. Check the location, free space and permissions.";
+const UNSAVED: &str = "Settings and chats are not saved. Check free space and permissions.";
 const PINE_ID: Uuid = Uuid::from_u128(0x1caf0ff1_a996_43d6_b361_6ea418d634b7);
 
 #[derive(Default)]
@@ -37,6 +38,8 @@ pub(super) struct Projects {
     original: Option<[u8; 32]>,
     assets: BTreeMap<EntityUid, Asset>,
     closing: bool,
+    /// Project named outside the window, waiting for the answer about unsaved work.
+    next: Option<PathBuf>,
     pub exit: bool,
     pub reset_panels: bool,
 }
@@ -51,6 +54,22 @@ pub(super) fn atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     }
     .map_err(|_| STORAGE)?;
     Ok(())
+}
+/// Folder of a project that can be read. The caller keeps its open work if this fails.
+fn readable(path: &Path) -> Result<PathBuf> {
+    let folder = if path.file_name().is_some_and(|s| s == SCENE) && !path.is_dir() {
+        path.parent().ok_or(MISSING)?
+    } else {
+        path
+    };
+    if !folder.is_absolute() {
+        return Err("Choose the full path of the project folder.");
+    }
+    Document::parse(&read(&folder.join(SCENE), MAX_SCENE)?)?;
+    Ok(folder.to_owned())
+}
+fn same_folder(a: &Path, b: &Path) -> bool {
+    a == b || matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 fn references(scene: &ProjectSnapshot) -> BTreeSet<EntityUid> {
     models(scene, scene.all_objects())
@@ -80,7 +99,15 @@ impl Projects {
             row.missing = !row.folder.join(SCENE).is_file()
         }
     }
+    /// Whether settings and shortcuts can be stored at all.
+    fn writable(&self) -> bool {
+        fs::create_dir_all(&self.root).is_ok() && tempfile::tempfile_in(&self.root).is_ok()
+    }
     fn remember(&mut self, row: Option<Recent>, id: Uuid) -> Result<()> {
+        if self.root.as_os_str().is_empty() {
+            // Without a profile the list would land in the folder of the start.
+            return Err(STORAGE);
+        }
         fs::create_dir_all(&self.root).map_err(|_| STORAGE)?;
         let lock = fs::OpenOptions::new()
             .create(true)
@@ -118,6 +145,9 @@ impl Projects {
 impl EditorSession {
     pub(super) fn start_projects(&mut self) {
         let Some(root) = self.studio.character_dir.as_deref().and_then(Path::parent) else {
+            self.files.view.screen = Screen::Center;
+            self.files.view.notice =
+                Some("Could not find your user folder. Settings and chats are not saved.".into());
             return;
         };
         self.files.root = root.to_owned();
@@ -167,6 +197,10 @@ impl EditorSession {
             Screen::Welcome
         };
         self.files.refresh();
+        if self.files.view.notice.is_none() && !self.files.writable() {
+            let folder = self.files.root.display();
+            self.files.view.notice = Some(format!("Could not write to {folder} · {UNSAVED}"));
+        }
         self.files.saved = self.project.clone();
         self.files.compared = None;
     }
@@ -441,10 +475,46 @@ impl EditorSession {
             self.files.view.notice = Some(msg.into());
             self.message = Some(Notice::error(msg));
         }
+        // The question about unsaved work keeps a project from outside waiting.
+        if self.files.view.screen != Screen::Confirm
+            && let Some(path) = self.files.next.take()
+            && self.files.view.screen == Screen::Center
+        {
+            self.open_outside(&path, panels);
+        }
         if std::mem::take(&mut self.files.reset_panels) {
             panels.switch_workspace(self.files.id)
         }
         self.sync_files();
+    }
+    /// Open a project named on the command line or by a later start.
+    pub(super) fn open_outside(&mut self, path: &Path, panels: &mut Panels) {
+        self.files.view.notice = None;
+        if let Err(reason) = self.arrive(path) {
+            let text = format!("Could not open {} · {reason}", path.display());
+            self.files.view.notice = Some(text.clone());
+            self.message = Some(Notice::error(text));
+        }
+        if std::mem::take(&mut self.files.reset_panels) {
+            panels.switch_workspace(self.files.id)
+        }
+        self.sync_files();
+    }
+    fn arrive(&mut self, path: &Path) -> Result<()> {
+        let folder = readable(path)?;
+        match self.files.view.screen {
+            Screen::Editor if same_folder(&folder, &self.files.folder) => return Ok(()),
+            Screen::Editor => self.transition(Command::Center)?,
+            Screen::Welcome => self.transition(Command::Continue)?,
+            // The open question leads to this project now, even if it was about closing.
+            Screen::Confirm => self.files.closing = false,
+            Screen::Center => {}
+        }
+        if self.files.view.screen == Screen::Confirm {
+            self.files.next = Some(folder);
+            return Ok(());
+        }
+        self.transition(Command::Open(folder, None))
     }
     fn transition(&mut self, cmd: Command) -> Result<()> {
         let screen = self.files.view.screen;

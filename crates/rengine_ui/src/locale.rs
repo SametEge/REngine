@@ -514,6 +514,13 @@ fn editor_status(text: &str) -> Option<&'static str> {
         "This game needs a newer version of its program." => {
             "Bu oyun, programının daha yeni bir sürümünü gerektiriyor."
         }
+        // Phase 8B
+        "Could not find your user folder. Settings and chats are not saved." => {
+            "Kullanıcı klasörünüz bulunamadı. Ayarlar ve sohbetler kaydedilmiyor."
+        }
+        "Settings and chats are not saved. Check free space and permissions." => {
+            "Ayarlar ve sohbetler kaydedilmiyor. Boş alanı ve yazma iznini kontrol edin."
+        }
         _ => return None,
     })
 }
@@ -576,6 +583,16 @@ pub(crate) fn feedback(text: &str) -> Cow<'_, str> {
         .and_then(|s| s.rsplit_once(" · "))
     {
         return format!("{names} içe aktarılamadı · {}", status(reason)).into();
+    }
+    // Phase 8B
+    for (before, turkish) in [
+        ("Could not open ", "açılamadı"),
+        ("Could not write to ", "klasörüne yazılamadı"),
+    ] {
+        if let Some((path, reason)) = text.strip_prefix(before).and_then(|s| s.rsplit_once(" · "))
+        {
+            return format!("{path} {turkish} · {}", status(reason)).into();
+        }
     }
     for (before, after, turkish) in NAMED {
         if let Some(name) = text
@@ -797,6 +814,14 @@ mod tests {
             (
                 failed,
                 "Kristal · 2.glb içe aktarılamadı · Dosya adı çok uzun.",
+            ),
+            (
+                r"Could not open D:\Taş · 2 · Choose the full path of the project folder.",
+                r"D:\Taş · 2 açılamadı · Proje klasörünün tam yolunu seçin.",
+            ),
+            (
+                r"Could not write to C:\REngine · Settings and chats are not saved. Check free space and permissions.",
+                r"C:\REngine klasörüne yazılamadı · Ayarlar ve sohbetler kaydedilmiyor. Boş alanı ve yazma iznini kontrol edin.",
             ),
             ("Added 3 files to the project.", "3 dosya projeye eklendi."),
             (

@@ -3,6 +3,8 @@ use glam::Vec3;
 use rengine_ui::{Action, Host};
 use std::time::Duration;
 
+mod outside;
+
 type Check<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn session(dir: &Path) -> Check<EditorSession> {
