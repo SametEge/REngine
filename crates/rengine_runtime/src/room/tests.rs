@@ -1438,6 +1438,36 @@ fn a_project_from_outside_never_reaches_the_room() -> Check {
     Ok(())
 }
 
+/// Everyone in a room knows its number. A link with this number and another computer behind it
+/// must not get the key that opens the real room.
+#[test]
+fn a_link_to_a_known_room_cannot_lead_to_another_computer() -> Check {
+    let (mut pair, _) = Pair::new(Role::Editor)?;
+    let real = pair.invite(Role::Editor)?;
+    pair.b.command(Command::Leave);
+    pair.until("Ada does not leave", |_, b| {
+        b.room().status == Status::Alone
+    })?;
+    pair.b.command(Command::Dismiss);
+    // Another guest opens an own room and exchanges the number in its link.
+    let (mut trap, _) = Pair::apart()?;
+    trap.open()?;
+    let mut forged = Invite::parse(&trap.invite(Role::Editor)?)?;
+    forged.address.room = Invite::parse(&real)?.address.room;
+    pair.enter(&forged.text());
+    pair.until("nobody refuses the link", |_, b| !b.notice().is_empty())?;
+    assert_eq!(
+        pair.b.notice(),
+        "This invitation leads to another computer than before. Ask the owner of the room, or forget the room first."
+    );
+    assert_eq!(pair.b.room().status, Status::Alone);
+    trap.a.frame();
+    assert!(trap.a.room().people.iter().all(|person| person.me));
+    // A new link from the real room still works.
+    pair.enter(&real);
+    pair.together()
+}
+
 #[test]
 fn a_wrong_entry_is_explained_and_changes_nothing() -> Check {
     let (mut pair, _) = Pair::apart()?;

@@ -171,6 +171,7 @@
       }
     },
     "attach_physics": {
+      "description": "Reserved. The editor neither offers nor accepts this call.",
       "type": "object",
       "additionalProperties": false,
       "required": ["entity", "body", "collider"],
@@ -181,7 +182,7 @@
       }
     },
     "add_trigger_rule": {
-      "description": "Evaluate the condition on the trigger edge and apply the action to the same entity.",
+      "description": "Reserved. The editor neither offers nor accepts this call. It describes an action of an object that follows a key while the player is near.",
       "type": "object",
       "additionalProperties": false,
       "required": ["entity", "trigger", "condition", "action"],
@@ -217,7 +218,7 @@
       }
     },
     "edit_project_file": {
-      "description": "Replace a plain text note in the virtual project. The key never resolves to a host filesystem path.",
+      "description": "Reserved. The editor neither offers nor accepts this call. It describes a plain text note of the project. Its name is never a path on the computer.",
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "content"],

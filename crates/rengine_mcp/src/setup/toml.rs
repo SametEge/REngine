@@ -33,10 +33,10 @@ impl Format for Toml {
             Some(servers) if inline || servers.contains_key(SERVER) => {
                 if let Some(old) = servers.get_mut(SERVER) {
                     let old = old.as_table_like_mut().ok_or(())?;
-                    for key in ["enabled", "disabled"] {
-                        if !entry.contains_key(key) {
-                            old.remove(key);
-                        }
+                    let gone = old.iter().map(|(key, _)| key.to_owned());
+                    let gone: Vec<_> = gone.filter(|key| !entry.contains_key(key)).collect();
+                    for key in gone {
+                        old.remove(&key);
                     }
                     fill(old, entry, &before[SERVERS][SERVER])?;
                 } else {

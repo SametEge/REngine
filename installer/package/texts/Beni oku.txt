@@ -1,7 +1,7 @@
 REngine {version}
 ==================
 
-REngine, Windows için bir 3D oyun editörüdür. Kod yazmadan oyun yapabilirsiniz.
+REngine, Windows için bir 3B oyun editörüdür. Kod yazmadan oyun yapabilirsiniz.
 
 
 BAŞLATMA
@@ -40,6 +40,18 @@ DOSYALARINIZ
   Ayarlar, sohbetler ve yeni projeler %LOCALAPPDATA%\REngine klasöründedir, hiçbir zaman program
   klasöründe değildir. YZ hesaplarının anahtarları Windows Kimlik Bilgileri Yöneticisi'ndedir.
   Güncelleme hepsini korur.
+
+  Program klasöründeki dosyaları birbirinden ayırmayın. Editör, oyun hazırlamak ve YZ
+  programlarını bağlamak için diğer programları kullanır. rengine_server.exe, sürekli açık duran
+  bir bilgisayar içindir: Odayı editör olmadan açık tutar.
+
+
+REHBERLER
+
+  Adım adım ilk oyununuz:
+      {repository}/blob/main/docs/guide/first-game.tr.md
+  Nelerin denendiği ve nelerin henüz çalışmadığı:
+      {repository}/blob/main/docs/guide/system.tr.md
 
 
 KALDIRMA

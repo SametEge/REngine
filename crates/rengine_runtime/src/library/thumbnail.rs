@@ -9,6 +9,9 @@ pub(super) const BACKGROUND: Color32 = Color32::from_rgb(21, 37, 52);
 /// Samples per pixel edge.
 const FINE: usize = 2;
 const WIDTH: usize = SIZE * FINE;
+/// Samples that all triangles of one model may look at. A detailed model needs a tenth of it,
+/// but a small file can repeat a triangle that covers the whole picture.
+const WORK: usize = 32 << 20;
 
 fn linear(value: u8) -> f32 {
     let v = f32::from(value) / 255.;
@@ -43,6 +46,7 @@ pub(super) fn model(mesh: &Model) -> ColorImage {
 
     let mut depth = vec![f32::NEG_INFINITY; WIDTH * WIDTH];
     let mut color = vec![Vec3::ZERO; WIDTH * WIDTH];
+    let mut work = WORK;
     let vertices = mesh.vertices();
     for part in mesh.parts() {
         let texture = part.texture.and_then(|i| mesh.textures().get(i));
@@ -71,8 +75,15 @@ pub(super) fn model(mesh: &Model) -> ColorImage {
             let brightness = 0.3 + 0.7 * normal.dot(light).max(0.);
             let low = a.min(b).min(c).max(Vec2::ZERO);
             let high = a.max(b).max(c).min(Vec2::splat(WIDTH as f32 - 1.));
-            for y in low.y.floor() as usize..=high.y.ceil().max(0.) as usize {
-                for x in low.x.floor() as usize..=high.x.ceil().max(0.) as usize {
+            let columns = low.x.floor() as usize..=high.x.ceil().max(0.) as usize;
+            let rows = low.y.floor() as usize..=high.y.ceil().max(0.) as usize;
+            let cells = columns.clone().count() * rows.clone().count();
+            let Some(rest) = work.checked_sub(cells) else {
+                return resolve(&depth, &color);
+            };
+            work = rest;
+            for y in rows {
+                for x in columns.clone() {
                     if x >= WIDTH || y >= WIDTH {
                         continue;
                     }
@@ -197,6 +208,33 @@ mod tests {
                 assert_eq!(image[edge], BACKGROUND);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_small_file_cannot_ask_for_endless_drawing() -> Result<(), Box<dyn std::error::Error>> {
+        // The same large triangle again and again. The file is shorter than two megabytes.
+        const FACES: usize = 300_000;
+        let points = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAIA/";
+        let (data, count) = ("AAEC".repeat(FACES), 3 * FACES);
+        let text = format!(
+            r#"{{"asset":{{"version":"2.0"}},
+            "buffers":[{{"byteLength":{},"uri":"data:application/octet-stream;base64,{points}{data}"}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},
+                {{"buffer":0,"byteOffset":36,"byteLength":{count}}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                "min":[0,0,0],"max":[1,1,1]}},
+                {{"bufferView":1,"componentType":5121,"count":{count},"type":"SCALAR"}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
+            "nodes":[{{"mesh":0}}],"scenes":[{{"nodes":[0]}}],"scene":0}}"#,
+            count + 36
+        );
+        let mesh = Model::from_glb(&rengine_game::media::embedded(text.as_bytes())?)?;
+        let (tell, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tell.send(covered(&model(&mesh))));
+        let patience = std::time::Duration::from_secs(60);
+        let area = done.recv_timeout(patience).map_err(|_| "still drawing")?;
+        assert!(area > 500, "{area}");
         Ok(())
     }
 

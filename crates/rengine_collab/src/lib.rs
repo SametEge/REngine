@@ -5,6 +5,7 @@
 pub mod change;
 pub mod client;
 pub mod depot;
+mod gate;
 pub mod link;
 pub mod message;
 pub mod outbox;

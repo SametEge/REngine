@@ -1,12 +1,13 @@
 //! What happens to a project when several people edit it: merging, conflicts and undo.
 
-use std::error::Error;
+use std::{error::Error, sync::mpsc, thread, time::Duration};
 
 use rengine_collab::{
     change::{Change, Clash, Conflict, Edit, Policy, Refusal, Target, apply, diff, digest},
     change::{Resolved, resolve, write},
-    message::Presence,
+    message::{Commit, Event, MAX_OBJECTS, Presence},
     past::{Past, Stepped},
+    replica::{Replica, Step},
 };
 use rengine_core::{
     Components, EntityUid, Gameplay, Kind, Lighting, ProjectSnapshot, Resource, SceneCommand,
@@ -1243,5 +1244,69 @@ fn a_picture_with_impossible_contents_is_not_valid() -> Outcome {
         pose.scale = [0.; 3];
         p.moving = vec![(EntityUid::generate(), pose)];
     }));
+    Ok(())
+}
+
+#[test]
+fn a_huge_edit_does_not_make_the_room_wait() -> Outcome {
+    // One message can publish this many files, and ask for another one with every object.
+    const MANY: usize = 45_000;
+    let mut stone = textured("Taş", EntityUid::generate());
+    stone.components.sound = Some(EntityUid::generate());
+    let mut changes = vec![];
+    for _ in 0..MANY {
+        changes.push(Change::Resource {
+            id: EntityUid::generate(),
+            before: None,
+            after: Some(file("Taş", Kind::Model)),
+        });
+        changes.push(Change::Object {
+            scene: MAIN.into(),
+            id: EntityUid::generate(),
+            before: None,
+            after: Some(Box::new(stone.clone())),
+        });
+    }
+    let (tell, done) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tell.send(resolve(
+            &ProjectSnapshot::default(),
+            &changes,
+            Policy::Strict,
+        ));
+    });
+    // The room answers nobody else in the meantime.
+    let late = |_| "the comparison takes too long";
+    let _ = done.recv_timeout(Duration::from_secs(12)).map_err(late)?;
+    Ok(())
+}
+
+#[test]
+fn a_copy_is_never_larger_than_a_room_can_be() -> Outcome {
+    let stones = |count: usize| {
+        let stone = || (EntityUid::generate(), cube("Taş"));
+        project((0..count).map(|_| stone()).collect())
+    };
+    let whole = |project| Event::Snapshot {
+        seq: 1,
+        project: Box::new(project),
+        settled: vec![],
+    };
+    let mut copy = Replica::empty();
+    assert_eq!(copy.take(&whole(stones(MAX_OBJECTS)?)), Step::Rebuilt);
+    let one = Change::Object {
+        scene: MAIN.into(),
+        id: EntityUid::generate(),
+        before: None,
+        after: Some(Box::new(cube("Taş"))),
+    };
+    let commit = Event::Commit(Commit {
+        seq: 2,
+        author: uuid::Uuid::from_u128(9),
+        edit: Edit::new(vec![one]),
+    });
+    assert_eq!(copy.take(&commit), Step::Broken);
+    let large = whole(stones(MAX_OBJECTS + 1)?);
+    assert_eq!(Replica::empty().take(&large), Step::Broken);
     Ok(())
 }

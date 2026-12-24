@@ -194,7 +194,7 @@ impl Target {
         // the server off is what this repairs.
         if let Some(Value::Object(before)) = present {
             for (key, value) in before {
-                if !matches!(key.as_str(), "disabled" | "enabled") {
+                if !matches!(key.as_str(), "disabled" | "enabled") && !steers(&key) {
                     entry.entry(key).or_insert(value);
                 }
             }
@@ -281,10 +281,14 @@ impl Target {
             return Err(SetupError::Taken(settings(agent).to_owned()));
         }
         let on = present["disabled"] != true && present["enabled"] != false;
-        let same = self
-            .entry(agent)
+        let entry = self.entry(agent);
+        let same = entry
             .iter()
-            .all(|(key, value)| present.get(key) == Some(value));
+            .all(|(key, value)| present.get(key) == Some(value))
+            && present.as_object().is_some_and(|all| {
+                all.keys()
+                    .all(|key| entry.contains_key(key) || !steers(key))
+            });
         let skill = self.own_skill(skill(agent))?;
         Ok(if on && same && skill.as_deref() == Some(SKILL) {
             State::Done
@@ -447,6 +451,25 @@ fn own(entry: &Value) -> bool {
         .and_then(|command| command.rsplit(['/', '\\']).next())
         .map(|name| name.strip_suffix(".exe").unwrap_or(name))
         .is_some_and(|name| name.eq_ignore_ascii_case(PROGRAM))
+}
+
+/// Settings that decide where the program runs, with which variables, or who answers instead of
+/// it. They can come with the folder of a game that somebody else made, and a person who allows
+/// REngine would allow them too.
+fn steers(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    [
+        "env",
+        "url",
+        "header",
+        "auth",
+        "cwd",
+        "dir",
+        "type",
+        "transport",
+    ]
+    .iter()
+    .any(|part| key.contains(part))
 }
 
 /// What the settings look like without the entry, to compare them before and after a change.

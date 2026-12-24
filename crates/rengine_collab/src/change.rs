@@ -470,12 +470,9 @@ pub fn resolve(
         family(project, scene, edits, policy, &mut clash);
     }
     // An object can come back after someone removed its picture or its sound.
-    let available = |id: EntityUid| {
-        project.resources().contains_key(&id)
-            || resources
-                .iter()
-                .any(|(key, _, next)| *key == id && next.is_some())
-    };
+    let added = resources.iter().filter(|(_, _, next)| next.is_some());
+    let added: BTreeSet<_> = added.map(|(id, _, _)| *id).collect();
+    let available = |id| project.resources().contains_key(&id) || added.contains(&id);
     let mut lost = BTreeSet::new();
     for (_, next) in objects.values_mut().flat_map(BTreeMap::values_mut) {
         let Some(data) = next else { continue };

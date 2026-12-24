@@ -704,6 +704,9 @@ fn room_status(text: &str) -> Option<&'static str> {
         "Could not read the saved room. Ask the owner for a new invitation." => {
             "Kayıtlı oda okunamadı. Oda sahibinden yeni bir davet isteyin."
         }
+        "This invitation leads to another computer than before. Ask the owner of the room, or forget the room first." => {
+            "Bu davet, öncekinden başka bir bilgisayara götürüyor. Oda sahibine sorun ya da önce odayı unutun."
+        }
         "This room is not in the list anymore. Ask the owner for a new invitation." => {
             "Bu oda artık listede yok. Oda sahibinden yeni bir davet isteyin."
         }
@@ -817,6 +820,9 @@ fn room_status(text: &str) -> Option<&'static str> {
             "Ortak bir dosyanın parçası sıra dışı geldi."
         }
         "The room no longer has a shared file." => "Ortak bir dosya artık odada yok.",
+        "The room shares more files than one visit can store." => {
+            "Oda, tek bir ziyarette saklanabilecek olandan daha fazla dosya paylaşıyor."
+        }
         _ => return None,
     })
 }

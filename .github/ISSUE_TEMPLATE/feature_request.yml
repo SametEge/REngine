@@ -1,0 +1,28 @@
+name: An idea
+description: Something that you would like to do with REngine. Türkçe de yazabilirsin.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or in Turkish. Türkçe de yazabilirsin.
+
+        Is it already in the list of [known limits](https://github.com/SametEge/REngine/blob/main/docs/guide/system.md#known-limits)? Then tell us why it matters to you.
+        There is no promise that an idea will be built.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      placeholder: I want a door that opens when the player has three coins.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: If there is a way around it, tell us about it.
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it look?
+      description: A drawing on paper is fine. Leave out keys, passwords and private files, because everybody can read this page.

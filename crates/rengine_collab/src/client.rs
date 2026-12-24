@@ -22,6 +22,7 @@ use tokio::{
 
 use crate::{
     depot::{Depot, DepotError},
+    gate::Gate,
     link::Address,
     message::{
         Checksum, Denial, Event, FILE_WINDOW, FileInfo, Key, MAX_MESSAGE, Presence, Request,
@@ -49,6 +50,9 @@ const LAST_WORDS: Duration = Duration::from_millis(500);
 /// Downloads at the same time. The others wait, so a slow connection finishes the first
 /// files early instead of all of them late.
 const DOWNLOADS: usize = 4;
+/// Longest time for the news of one frame. An edit in a large project takes a while, and
+/// somebody can send edits faster than an editor applies them.
+const LISTEN: Duration = Duration::from_millis(8);
 
 /// Where to connect, and with which keys. The first known key wins.
 #[derive(Clone, Debug)]
@@ -189,6 +193,8 @@ pub struct Client {
     /// Queue of the connection that the caller heard about. Nothing goes to a newer one
     /// before its hello, and what was meant for an older one is lost with it.
     bound: Option<Arc<Outbox>>,
+    /// When the present frame began to listen.
+    since: Option<Instant>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -206,6 +212,7 @@ impl Client {
             shared: shared.clone(),
             signals: tx,
             depot,
+            gate: Gate::default(),
             windows: BTreeMap::new(),
             live: false,
             known: visit.known,
@@ -222,13 +229,26 @@ impl Client {
             shared,
             signals,
             bound: None,
+            since: None,
             thread: Some(thread),
         })
     }
 
     /// Next news, if any. From [`Signal::Open`] on, messages go to that connection.
+    ///
+    /// Every frame calls this until it returns None. A room that never stops talking gets a
+    /// short time, and what is left waits for the next frame.
     pub fn poll(&mut self) -> Option<Signal> {
-        let (signal, outbox) = self.signals.try_recv().ok()?;
+        let since = *self.since.get_or_insert_with(Instant::now);
+        let next = if since.elapsed() < LISTEN {
+            self.signals.try_recv().ok()
+        } else {
+            None
+        };
+        let Some((signal, outbox)) = next else {
+            self.since = None;
+            return None;
+        };
         if let Signal::Open { .. } | Signal::Lost(_) | Signal::Ended(_) = signal {
             self.bound = outbox;
         }
@@ -379,6 +399,7 @@ struct Worker {
     shared: Arc<Shared>,
     signals: mpsc::Sender<Letter>,
     depot: Depot,
+    gate: Gate,
     /// End of the requested window of each running download.
     windows: BTreeMap<Checksum, u64>,
     /// The room sent everything this person missed, so files can follow.
@@ -679,7 +700,8 @@ impl Worker {
     }
 
     async fn message(&mut self, data: &[u8], outbox: &Outbox, began: Instant) -> Option<Close> {
-        let Ok(event) = serde_json::from_slice::<Event>(data) else {
+        let event = serde_json::from_slice(data).ok();
+        let Some(event) = event.and_then(|event| self.gate.pass(event)) else {
             return Some(Close::Lost(WireError::Invalid));
         };
         match event {
@@ -777,6 +799,9 @@ impl Worker {
         let digest = info.digest;
         if self.depot.has(&digest) {
             return self.finished(digest).await;
+        }
+        if !self.gate.store(&info) {
+            return self.failed(digest, DepotError::Limit).await;
         }
         match self.depot.begin(digest, info.size) {
             Ok(offset) => {

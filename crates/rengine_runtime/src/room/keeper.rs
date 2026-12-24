@@ -31,6 +31,7 @@ const PORTS: u16 = 8;
 const UNSAVED: &str = "Could not store the room. Check the free space and permissions.";
 const REMAINS: &str = "Could not delete all files of the room.";
 const LOST: &str = "Could not read the saved room. Ask the owner for a new invitation.";
+const FOREIGN: &str = "This invitation leads to another computer than before. Ask the owner of the room, or forget the room first.";
 pub(super) const NO_START: &str = "Could not start the connection to the room.";
 
 /// One step.
@@ -189,6 +190,11 @@ fn open(place: &Place, start: Start) -> Result<Opened, String> {
             let mut ticket = match (place.ticket(), invite) {
                 (Some(ticket), None) => ticket,
                 (Some(mut ticket), Some((invite, name))) => {
+                    // Whoever answers gets the own key. The number of a room is no secret, so only
+                    // the computer that had the room before may be behind a new link.
+                    if invite.address.identity != ticket.address.identity {
+                        return Err(FOREIGN.into());
+                    }
                     // Someone who was here before keeps their place. The new link only opens
                     // the door again when the own key does not.
                     ticket.address = invite.address;

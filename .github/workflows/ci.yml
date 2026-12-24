@@ -1,7 +1,9 @@
 name: CI
 
+# Pull requests and the main branch. A tag or another branch starts no second run of the same code.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,37 +14,64 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # A runner builds everything once. Files for a faster second build would only take space.
+  CARGO_INCREMENTAL: 0
+
 jobs:
   workspace:
-    name: Rust on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    name: Rust on ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        include:
+          # The editor is made for Windows. Tests of its pipe, registry, programs and Setup carry
+          # `cfg(windows)` in the source and run only here.
+          - system: Windows
+            runner: windows-latest
+            tests: true
+          # Everything that does not depend on Windows.
+          - system: Linux
+            runner: ubuntu-24.04
+            tests: true
+          # Lints and build only. Nobody has tried the tests on a Mac.
+          - system: macOS
+            runner: macos-latest
+            tests: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      - name: Install Linux development packages
+      # The last two packages draw on the processor. The tests that make pictures need a driver,
+      # and only Windows brings one that works without a graphics card.
+      - name: Install Linux packages
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libssl-dev libxkbcommon-dev libwayland-dev libx11-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libssl-dev libxkbcommon-dev libwayland-dev libx11-dev libvulkan1 mesa-vulkan-drivers
 
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
+      # Without a target, because a test of the player reads the list of its Windows libraries
+      # on every system, and it does so without a network.
+      - name: Download libraries
+        run: cargo +stable fetch --locked
+
       - name: Formatting
         run: cargo +stable fmt --all -- --check
-
-      - name: Check workspace
-        run: cargo +stable check --workspace --locked
 
       - name: Clippy
         run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Build
+        if: ${{ !matrix.tests }}
+        run: cargo +stable build --workspace --locked
+
       - name: Tests
+        if: matrix.tests
         run: cargo +stable test --workspace --locked

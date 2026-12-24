@@ -33,6 +33,9 @@ pub enum DepotError {
     /// The room lost the file.
     #[error("The room no longer has a shared file.")]
     Missing,
+    /// The room keeps sending new files.
+    #[error("The room shares more files than one visit can store.")]
+    Limit,
 }
 
 /// Bytes of unfinished files that wait for someone to come back.

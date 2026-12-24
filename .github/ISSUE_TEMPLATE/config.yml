@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem / Bir güvenlik sorunu
+    url: https://github.com/SametEge/REngine/blob/main/SECURITY.md
+    about: Please do not describe it in a public issue. This page says what to do.
+  - name: Known limits
+    url: https://github.com/SametEge/REngine/blob/main/docs/guide/system.md#known-limits
+    about: What does not work yet and what you can do about it. Your question may be answered there.
+  - name: Bilinen sınırlar
+    url: https://github.com/SametEge/REngine/blob/main/docs/guide/system.tr.md#bilinen-sınırlar
+    about: Nelerin henüz çalışmadığı ve ne yapabileceğin. Sorunun yanıtı orada olabilir.

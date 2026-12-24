@@ -1,6 +1,6 @@
 //! Results of the tools, in the words and units that a person sees in the editor.
 
-use rengine_core::{Components, EntityUid, Gameplay, ProjectSnapshot, SceneEntity, Shape};
+use rengine_core::{Components, EntityUid, Gameplay, ProjectSnapshot, SceneEntity, Shape, visible};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -35,7 +35,7 @@ pub enum Answer {
 impl Answer {
     /// The inner object as JSON text, with numbers as short as they were in the editor.
     pub fn text(&self) -> String {
-        match self {
+        let text = match self {
             Self::Scene(answer) => serde_json::to_string(answer),
             Self::File(answer) => serde_json::to_string(answer),
             Self::Preview(answer) => serde_json::to_string(answer),
@@ -43,8 +43,9 @@ impl Answer {
             Self::Play(answer) => serde_json::to_string(answer),
             Self::Trial(answer) => serde_json::to_string(answer),
             Self::Export(answer) => serde_json::to_string(answer),
-        }
-        .unwrap_or_default()
+        };
+        // Other people choose names as well, and only the agent would read what they hide.
+        visible(&text.unwrap_or_default())
     }
 }
 

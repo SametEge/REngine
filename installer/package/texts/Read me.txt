@@ -40,6 +40,18 @@ YOUR FILES
   Settings, chats and new projects are in %LOCALAPPDATA%\REngine, never in the program folder.
   Keys of AI accounts are in Windows Credential Manager. An update keeps all of them.
 
+  Keep the files of the program folder together. The editor uses the other programs to make games
+  and to connect AI programs. rengine_server.exe is for a computer that is always on: it keeps a
+  room open without the editor.
+
+
+GUIDES
+
+  Your first game, step by step:
+      {repository}/blob/main/docs/guide/first-game.md
+  What was tried and what does not work yet:
+      {repository}/blob/main/docs/guide/system.md
+
 
 REMOVE
 

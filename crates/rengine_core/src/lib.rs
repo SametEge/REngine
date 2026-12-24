@@ -723,4 +723,6 @@ pub enum SceneError {
 }
 
 mod scenes;
+mod text;
 pub use scenes::SceneCommand;
+pub use text::{unseen, visible};

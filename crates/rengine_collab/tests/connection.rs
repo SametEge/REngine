@@ -20,7 +20,8 @@ use rengine_collab::{
     link::{Address, Invite},
     message::{
         Activity, AiStage, Checksum, Commit, Denial, Event, FILE_WINDOW, FileInfo, FileKind, Hello,
-        Key, MAX_HELD, MAX_MESSAGE, MAX_PREVIEW, Person, Presence, Request, Role, Welcome,
+        Invitation, Key, MAX_FILE, MAX_FILE_COUNT, MAX_FILES, MAX_HELD, MAX_INVITES, MAX_MESSAGE,
+        MAX_PEOPLE, MAX_PREVIEW, Person, Presence, Request, Role, Welcome,
     },
     seat::{Blocked, News, Phase, Seat, Ticket},
     wire::{self, Identity, Packet, Receiver, Sender, WireError, encode},
@@ -1267,5 +1268,190 @@ fn a_copy_that_never_fits_ends_the_visit_for_good() -> Outcome {
     assert!(room.lonely(Duration::from_millis(900))?);
     friend.frame();
     assert_eq!(friend.seat.phase(), Phase::Mismatch);
+    Ok(())
+}
+
+/// A link can lead to a program that only pretends to be a room.
+#[test]
+fn a_room_cannot_fill_the_memory_of_a_guest() -> Outcome {
+    let dir = tempdir()?;
+    let room = Room::open()?;
+    let (story, _) = Story::new()?;
+    let who = |n: usize| Uuid::from_u128(n as u128);
+    let people = |count: usize| {
+        let person = |n| Person {
+            id: who(n),
+            ..story.person(Role::Editor)
+        };
+        Event::People((0..count).map(person).collect())
+    };
+    let hold = |n: usize, count: usize| Event::Held {
+        who: who(n),
+        objects: (0..count).map(|_| EntityUid::generate()).collect(),
+    };
+    let look = |n: usize| Event::Presence {
+        who: who(n),
+        seen: Some(Presence {
+            scene: "Ana".into(),
+            eye: [0.; 3],
+            target: [0.; 3],
+            cursor: None,
+            selection: vec![],
+            moving: vec![],
+            activity: Activity::Looking,
+            subject: None,
+        }),
+    };
+    let suggest = |n: usize| Event::Preview {
+        who: who(n),
+        changes: Some(vec![]),
+    };
+    let links = |count: usize| {
+        let link = Invitation {
+            key: room.key.clone(),
+            role: Role::Viewer,
+            expires: 0,
+            uses: 1,
+            revoked: false,
+        };
+        Event::Invitations(vec![link; count])
+    };
+    let files = (0..=MAX_FILE_COUNT).map(|n| Event::File(file(n as u8, n + 1).0));
+    // Everything but the last message fits.
+    let floods: [(&str, Vec<Event>); 7] = [
+        ("files", files.collect()),
+        ("pictures", (0..=MAX_PEOPLE).map(look).collect()),
+        ("holders", (0..=MAX_PEOPLE).map(|n| hold(n, 1)).collect()),
+        ("proposals", (0..=MAX_PEOPLE).map(suggest).collect()),
+        ("held", vec![hold(1, MAX_HELD), hold(1, MAX_HELD + 1)]),
+        ("people", vec![people(MAX_PEOPLE), people(MAX_PEOPLE + 1)]),
+        ("links", vec![links(MAX_INVITES), links(MAX_INVITES + 1)]),
+    ];
+    for (what, flood) in floods {
+        let mut client = Client::start(room.visit(false), dir.path().into())?;
+        let mut line = greet(&room, &mut client)?;
+        for event in &flood {
+            line.say(event)?;
+        }
+        for _ in 1..flood.len() {
+            take!(next(&mut client)?, Signal::Message(_) => {});
+        }
+        let end = next(&mut client)?;
+        assert_eq!(end, Signal::Lost(WireError::Invalid), "{what}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_room_cannot_fill_the_disk_of_a_guest() -> Outcome {
+    let dir = tempdir()?;
+    let room = Room::open()?;
+    let mut client = Client::start(room.visit(false), dir.path().into())?;
+    let mut line = greet(&room, &mut client)?;
+    line.say(&Event::Live {
+        seq: 0,
+        digest: [0; 32],
+    })?;
+    take!(next(&mut client)?, Signal::Message(Event::Live { .. }) => {});
+    let mut announced = 0;
+    let refusal = loop {
+        // A room holds all of its files at the same time, so nobody needs many times more.
+        assert!(
+            announced <= 8 * MAX_FILES,
+            "no limit after {announced} bytes"
+        );
+        client.fetch(FileInfo {
+            digest: Sha256::digest(announced.to_le_bytes()).into(),
+            size: MAX_FILE,
+            ..file(1, 1).0
+        });
+        let error = loop {
+            if let Some(signal) = client.poll() {
+                break take!(signal, Signal::FileFailed(_, error) => error);
+            }
+            if let Some(Packet::Message(data)) = line.within(Duration::from_millis(2))?
+                && let Request::Fetch { digest, .. } = serde_json::from_slice(&data)?
+            {
+                line.say(&Event::Missing(digest))?;
+            }
+        };
+        if error != DepotError::Missing {
+            break error;
+        }
+        announced += MAX_FILE;
+    };
+    assert_eq!(announced, 8 * MAX_FILES, "{refusal}");
+    Ok(())
+}
+
+#[test]
+fn a_room_cannot_show_endless_or_hidden_names() -> Outcome {
+    let dir = tempdir()?;
+    let room = Room::open()?;
+    let (story, _) = Story::new()?;
+    let mut friend = Friend::enter(room.ticket()?, ProjectSnapshot::default(), dir.path())?;
+    let mut line = friend.arrive(&room)?;
+    take!(friend.request(&mut line)?, Request::Hello(_) => {});
+    let mut welcome = take!(story.welcome(Role::Editor), Event::Welcome(welcome) => welcome);
+    let long = "x".repeat(100_000);
+    welcome.name = format!("Ca\u{202e}mp {long}");
+    welcome.people[0].name = format!("De\u{200b}niz {long}");
+    line.say(&Event::Welcome(welcome))?;
+    line.say(&story.snapshot())?;
+    line.say(&story.live())?;
+    friend.wait("the room", |f| f.seat.phase() == Phase::Live)?;
+    let title = friend.seat.ticket().title.clone();
+    let name = friend.seat.people()[0].name.clone();
+    assert!(title.starts_with("Camp x") && title.chars().count() <= 64);
+    assert!(name.starts_with("Deniz x") && name.chars().count() <= 64);
+    Ok(())
+}
+
+#[test]
+fn a_room_that_never_stops_talking_does_not_hold_a_frame() -> Outcome {
+    let dir = tempdir()?;
+    let room = Room::open()?;
+    let (mut story, id) = Story::new()?;
+    let spawn = |_| SceneOp::SpawnEntity {
+        entity: EntityUid::generate(),
+        data: cube("Taş"),
+    };
+    let stones: Vec<_> = (0..2_000).map(spawn).collect();
+    story.project.edit(&stones)?;
+    let (mut friend, mut line) = story.enter(&room, Role::Editor, dir.path())?;
+    let (tell, frames) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        // The room has a lead, so its next message is always there.
+        thread::sleep(MOMENT);
+        loop {
+            friend.frame();
+            if tell.send(()).is_err() {
+                return;
+            }
+        }
+    });
+    let paint = |color| SceneEntity {
+        color,
+        ..cube("Hut")
+    };
+    let mut coats = [paint([0.5; 3]), paint([0.25; 3])];
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_secs(4) {
+        let change = Change::Object {
+            scene: story.project.active_scene().into(),
+            id,
+            before: Some(Box::new(coats[0].clone())),
+            after: Some(Box::new(coats[1].clone())),
+        };
+        coats.swap(0, 1);
+        story.seq += 1;
+        line.say(&Event::Commit(Commit {
+            seq: story.seq,
+            author: Uuid::from_u128(9),
+            edit: Edit::new(vec![change]),
+        }))?;
+    }
+    let shown = frames.try_iter().count();
+    assert!(shown > 20, "only {shown} frames in four seconds");
     Ok(())
 }

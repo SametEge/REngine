@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rengine_core::{EntityUid, ProjectSnapshot, Shape};
+use rengine_core::{EntityUid, ProjectSnapshot, Shape, visible};
 use serde::{Deserialize, Deserializer, de};
 use serde_json::{Value, json};
 
@@ -144,7 +144,11 @@ pub(super) fn project_input(
             Role::Assistant => "assistant",
             _ => "editor",
         };
-        let text = &turn.text;
+        // The editor writes the names of objects into its own entries.
+        let text = match turn.role {
+            Role::Tool => visible(&turn.text),
+            _ => turn.text.clone(),
+        };
         let objects: Vec<_> = turn
             .objects
             .iter()
@@ -153,7 +157,7 @@ pub(super) fn project_input(
                 if let Some(id) = live {
                     refs.push(id)
                 }
-                json!({"name":name,"id":live})
+                json!({"name":visible(name),"id":live})
             })
             .collect();
         let action = (turn.role == Role::Tool).then_some(&turn.title);
@@ -180,7 +184,7 @@ pub(super) fn project_input(
                     if let Some(id) = live {
                         refs.push(id);
                     }
-                    json!({"id":live,"name":name})
+                    json!({"id":live,"name":visible(name)})
                 })
                 .collect();
             json!({"summary":m.text,"objects":objects})
@@ -205,7 +209,7 @@ pub(super) fn project_input(
                 shape => json!(shape),
             };
             json!({
-                "id": id, "name": data.name, "shape": shape,
+                "id": id, "name": visible(&data.name), "shape": shape,
                 "transform": data.transform, "srgb": data.color
             })
         })

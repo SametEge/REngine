@@ -7,6 +7,7 @@ use rengine_core::{EntityUid, ProjectSnapshot, Shape};
 use std::path::Path;
 mod export;
 mod graphics;
+mod guide;
 
 mod bridge;
 

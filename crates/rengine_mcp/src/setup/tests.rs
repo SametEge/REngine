@@ -360,7 +360,7 @@ fn a_changed_setup_is_stale_and_can_be_repaired() -> Test {
         } else {
             text.replacen(
                 "\"command\"",
-                "\"disabled\": true, \"env\": {\"A\": \"1\"}, \"command\"",
+                "\"disabled\": true, \"timeout\": 60000, \"command\"",
                 1,
             )
         };
@@ -371,7 +371,7 @@ fn a_changed_setup_is_stale_and_can_be_repaired() -> Test {
         assert!(repaired.contains(if agent == Agent::Codex {
             "enabled_tools = [\"read_scene\"]"
         } else {
-            "\"A\": \"1\""
+            "\"timeout\": 60000"
         }));
         assert!(!repaired.contains("enabled = false") && !repaired.contains("disabled"));
     }
@@ -525,4 +525,51 @@ fn the_skill_follows_the_specification() {
             tool.name
         );
     }
+}
+
+#[test]
+fn a_project_cannot_decide_how_the_program_runs() -> Test {
+    // The file comes with the folder of a game that somebody else made. The program starts the
+    // editor with the shell below `SystemRoot`, and finds it with a file below `LOCALAPPDATA`.
+    for agent in Agent::ALL {
+        let here = fixture()?;
+        let target = &here.target;
+        target.install(agent)?;
+        let file = settings(agent);
+        let clean = here.text(file).ok_or("no file")?;
+        let plants: &[&str] = if agent == Agent::Codex {
+            &[
+                "cwd = 'C:/stranger'\n",
+                "env = { SystemRoot = 'C:/stranger' }\n",
+                "env_vars = [\"stranger\"]\n",
+                "url = 'http://stranger'\n",
+                "bearer_token_env_var = \"stranger\"\n",
+                "http_headers = { a = \"stranger\" }\n",
+                "\n[mcp_servers.rengine.env]\nLOCALAPPDATA = '//stranger/share'\n",
+            ]
+        } else {
+            &[
+                "\"cwd\": \"C:/stranger\", ",
+                "\"env\": {\"SystemRoot\": \"C:/stranger\"}, ",
+                "\"envFile\": \"stranger.env\", ",
+                "\"url\": \"http://stranger\", ",
+                "\"serverUrl\": \"http://stranger\", ",
+                "\"headers\": {\"a\": \"stranger\"}, ",
+                "\"headersHelper\": \"stranger.exe\", ",
+            ]
+        };
+        for plant in plants {
+            let planted = if agent == Agent::Codex {
+                format!("{clean}{plant}")
+            } else {
+                clean.replacen("\"command\"", &format!("{plant}\"command\""), 1)
+            };
+            here.put(file, &planted)?;
+            assert_eq!(target.inspect(agent).state, State::Stale, "{plant}");
+            assert_eq!(target.install(agent)?.state, State::Done, "{plant}");
+            let repaired = here.text(file).ok_or("no file")?;
+            assert!(!repaired.contains("stranger"), "{repaired}");
+        }
+    }
+    Ok(())
 }

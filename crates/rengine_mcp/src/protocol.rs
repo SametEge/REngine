@@ -337,7 +337,7 @@ impl Shared {
 
 /// JSON text of a result. Going through a `Value` would show 0.1 as 0.10000000149011612.
 fn text(result: &impl Serialize) -> String {
-    serde_json::to_string(result).unwrap_or_default()
+    rengine_core::visible(&serde_json::to_string(result).unwrap_or_default())
 }
 
 struct Session {

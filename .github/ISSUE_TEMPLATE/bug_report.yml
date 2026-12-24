@@ -1,0 +1,75 @@
+name: Something does not work
+description: A mistake in REngine, in its Setup or in a game that you exported. Türkçe de yazabilirsin.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. You can write in English or in Turkish. Türkçe de yazabilirsin.
+
+        Everybody can read this page. Leave out keys, passwords, invitation links and private files.
+        Did you find a security problem? Then please follow [this page](https://github.com/SametEge/REngine/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: If REngine showed a message, copy it. You can also drag a picture into this field.
+      placeholder: I pressed Play, and the window closed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: Tell us what you did, one step after the other.
+      placeholder: |
+        1. I made a new project with a course.
+        2. I moved a coin.
+        3. I pressed Play.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The game starts.
+  - type: input
+    id: version
+    attributes:
+      label: Which REngine do you have?
+      description: The number is at the bottom left of the start page. The files "Read me" and "Beni oku" show it too.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where does it come from?
+      options:
+        - REngine-Setup.exe
+        - REngine-Portable.zip
+        - I built it from the source code
+        - It is about an exported game
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Which Windows do you have?
+      description: Press Win+R, write winver and press Enter.
+      placeholder: Windows 11, version 25H2
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Which graphics card do you have?
+      description: In REngine it stands under Settings, Graphics. This helps if the picture is wrong or slow.
+      placeholder: GeForce RTX 5070
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: My text and my pictures contain no key, no password, no invitation link and no private file.
+          required: true

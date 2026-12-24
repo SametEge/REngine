@@ -55,10 +55,7 @@ pub(super) fn short(text: &str) -> String {
 ///
 /// The two joiners U+200C and U+200D stay, because Persian, Hindi and some emoji need them.
 fn printable(c: char) -> bool {
-    !c.is_control()
-        && !matches!(c,
-            '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}')
+    !c.is_control() && !rengine_core::unseen(c)
 }
 
 /// Place inside the arguments, such as `add[2].size[0]`.
@@ -284,6 +281,10 @@ mod tests {
             ),
             (
                 json!({"add": [{"name": "a\u{202e}b"}]}),
+                "`add[0].name` has line breaks or invisible characters. Use plain text.",
+            ),
+            (
+                json!({"add": [{"name": "a\u{e0041}b"}]}),
                 "`add[0].name` has line breaks or invisible characters. Use plain text.",
             ),
             (

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     change::{Change, Edit, Refusal, apply, digest},
-    message::{Event, Resume},
+    message::{Event, MAX_OBJECTS, Resume},
 };
 
 /// Edits that can wait for a connection.
@@ -166,6 +166,9 @@ impl Replica {
                 project,
                 settled,
             } => {
+                if !fits(project) {
+                    return self.broken();
+                }
                 self.seq = *seq;
                 self.confirmed = (**project).clone();
                 self.filled = true;
@@ -179,6 +182,9 @@ impl Replica {
                 let Ok(changes) = apply(&mut self.confirmed, &commit.edit.changes) else {
                     return self.broken();
                 };
+                if !fits(&self.confirmed) {
+                    return self.broken();
+                }
                 self.seq = commit.seq;
                 let own = commit.author == self.me;
                 let place = self
@@ -217,4 +223,12 @@ impl Replica {
             _ => Step::Nothing,
         }
     }
+}
+
+/// A room never has more objects. Something that sends more only looks like a room.
+fn fits(project: &ProjectSnapshot) -> bool {
+    let scenes = project
+        .scene_names()
+        .filter_map(|name| project.objects_in(name));
+    scenes.map(|objects| objects.len()).sum::<usize>() <= MAX_OBJECTS
 }
